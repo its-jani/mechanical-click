@@ -86,10 +86,10 @@ impl Tray {
                 commands.push(TrayCmd::Exit);
             } else if let Some(rest) = id.strip_prefix("profile:") {
                 commands.push(TrayCmd::Select(rest.to_string()));
-            } else if let Some(rest) = id.strip_prefix("vol:") {
-                if let Ok(pct) = rest.parse::<f32>() {
-                    commands.push(TrayCmd::Volume(pct / 100.0));
-                }
+            } else if let Some(rest) = id.strip_prefix("vol:")
+                && let Ok(pct) = rest.parse::<f32>()
+            {
+                commands.push(TrayCmd::Volume(pct / 100.0));
             }
         }
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
