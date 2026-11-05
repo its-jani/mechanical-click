@@ -295,13 +295,8 @@ impl AudioEngine {
     /// Makes `profile` the sound used for real key events.
     pub fn apply_profile(&mut self, profile: &Profile) -> Result<(), String> {
         let press = self.load(&profile.press)?;
-        let release = match &profile.release {
-            Some(src) => match self.load(src) {
-                Ok(buf) => Some(buf),
-                Err(_) => None,
-            },
-            None => None,
-        };
+        // A missing key-up is not an error: the profile simply has no release.
+        let release = profile.release.as_ref().and_then(|src| self.load(src).ok());
         let _ = self.tx.try_send(AudioCmd::SetPress(press));
         let _ = self.tx.try_send(AudioCmd::SetRelease(release));
         Ok(())
@@ -315,6 +310,26 @@ impl AudioEngine {
 
     pub fn sample_duration_ms(&mut self, source: &SampleSource) -> f32 {
         self.load(source).map(|b| b.duration_ms()).unwrap_or(0.0)
+    }
+
+    /// Drops cached decodes whose backing file has gone. Files that still exist
+    /// but changed are handled by the size/mtime stamp inside `SampleSource::key`,
+    /// which simply produces a miss and re-decodes.
+    pub fn purge_missing(&mut self) {
+        let gone = |key: &str| -> bool {
+            let Some(rest) = key.strip_prefix("file:") else {
+                return false;
+            };
+            // key = "file:<path>:<len>-<mtime>" (or `missing`); the path itself
+            // can contain colons, so split on the last one.
+            let path = rest.rsplit_once(':').map(|(p, _)| p).unwrap_or(rest);
+            !std::path::Path::new(path).exists()
+        };
+        self.cache.retain(|key, _| !gone(key));
+        self.previews.retain(|key, _| {
+            let base = key.split('#').next().unwrap_or(key);
+            !gone(base)
+        });
     }
 }
 
@@ -398,10 +413,10 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>, latency_ms: u32) -> (Option<Stream>, En
                     BufferSize::Fixed(n) => n,
                     BufferSize::Default => 0,
                 };
-                if let Ok(mut guard) = error_slot.lock() {
-                    if let Some(err) = guard.take() {
-                        status.error = Some(err);
-                    }
+                if let Ok(mut guard) = error_slot.lock()
+                    && let Some(err) = guard.take()
+                {
+                    status.error = Some(err);
                 }
                 return (Some(stream), status);
             }

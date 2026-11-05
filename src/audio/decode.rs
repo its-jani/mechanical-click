@@ -3,6 +3,11 @@
 
 use std::io::Cursor;
 
+/// A decoded sample is never longer than this many frames, whatever the file
+/// claims. 200 k frames is ~4.5 s at 44.1 kHz - far past the tail we keep, and
+/// it stops a huge `data` chunk from being allocated in full.
+const MAX_FRAMES: usize = 200_000;
+
 /// A fully decoded, mono, disk-free sound ready for the mixer.
 pub struct SoundBuffer {
     pub frames: Vec<f32>,
@@ -23,9 +28,7 @@ pub fn decode(bytes: &[u8], ext: &str) -> Result<SoundBuffer, String> {
     let wav_magic = &bytes[0..4] == b"RIFF";
     let (frames, rate) = if wav_magic {
         decode_wav(bytes)?
-    } else if ogg_magic {
-        decode_ogg(bytes)?
-    } else if ext.eq_ignore_ascii_case("ogg") {
+    } else if ogg_magic || ext.eq_ignore_ascii_case("ogg") {
         decode_ogg(bytes)?
     } else {
         return Err("unsupported audio format (use .wav or .ogg)".into());
@@ -42,18 +45,24 @@ fn decode_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
     let spec = reader.spec();
     let channels = spec.channels.max(1) as usize;
     let rate = spec.sample_rate.clamp(8_000, 384_000);
+    // Per-channel budget, so the cap means the same thing at any channel count.
+    let limit = MAX_FRAMES * channels;
 
     let interleaved: Vec<f32> = match (spec.sample_format, spec.bits_per_sample) {
-        (hound::SampleFormat::Float, 32) => {
-            reader.samples::<f32>().filter_map(|s| s.ok()).collect()
-        }
+        (hound::SampleFormat::Float, 32) => reader
+            .samples::<f32>()
+            .take(limit)
+            .filter_map(|s| s.ok())
+            .collect(),
         (hound::SampleFormat::Int, 8) => reader
             .samples::<i8>()
+            .take(limit)
             .filter_map(|s| s.ok())
             .map(|s| s as f32 / 128.0)
             .collect(),
         (hound::SampleFormat::Int, 16) => reader
             .samples::<i16>()
+            .take(limit)
             .filter_map(|s| s.ok())
             .map(|s| s as f32 / 32_768.0)
             .collect(),
@@ -61,6 +70,7 @@ fn decode_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
             let scale = 1.0 / (1i64 << (bits.min(32) - 1)) as f32;
             reader
                 .samples::<i32>()
+                .take(limit)
                 .filter_map(|s| s.ok())
                 .map(|s| s as f32 * scale)
                 .collect()
@@ -85,8 +95,8 @@ fn decode_ogg(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
         match reader.read_dec_packet_itl() {
             Ok(Some(packet)) => {
                 interleaved.extend(packet.iter().map(|s| *s as f32 / 32_768.0));
-                if interleaved.len() > rate as usize * channels * 8 {
-                    // Nothing useful past eight seconds; stop pathological files.
+                if interleaved.len() > MAX_FRAMES * channels {
+                    // Nothing useful past this point; stop pathological files.
                     break;
                 }
             }
@@ -128,8 +138,10 @@ fn finish(mut frames: Vec<f32>, rate: u32) -> SoundBuffer {
         .unwrap_or(frames.len());
     if last > first {
         let pre_roll = (rate as usize / 4_000).min(first); // 0.25 ms of attack
-        frames.drain(last..);
-        frames.drain(..first - pre_roll);
+        // Clamped so a pathological file can never produce an inverted range.
+        let head = first.saturating_sub(pre_roll).min(last);
+        frames.truncate(last);
+        frames.drain(..head);
     }
     frames.truncate(rate as usize * 2);
 
@@ -163,4 +175,94 @@ pub fn peaks(buffer: &SoundBuffer, n: usize) -> Vec<f32> {
     }
     let max = out.iter().fold(0.0f32, |m, s| m.max(*s)).max(1e-6);
     out.iter().map(|v| (v / max).clamp(0.0, 1.0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Minimal 16-bit mono WAV writer, just enough for the decoder under test.
+    fn wav(rate: u32, samples: &[i16]) -> Vec<u8> {
+        let data_len = samples.len() * 2;
+        let mut out = Vec::with_capacity(44 + data_len);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&(rate * 2).to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        for s in samples {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn decodes_and_trims_silence() {
+        let mut samples = vec![0i16; 8_000];
+        for (i, s) in samples[4_000..4_200].iter_mut().enumerate() {
+            *s = ((i as f32 * 1.7).sin() * 6_000.0) as i16;
+        }
+        samples.extend(std::iter::repeat_n(0i16, 8_000));
+        let buffer = decode(&wav(8_000, &samples), "wav").expect("decode");
+        assert!(
+            buffer.duration_ms() < 200.0,
+            "silence was kept: {:?}",
+            buffer.duration_ms()
+        );
+        // A couple of pre-roll frames are intentional (0.25 ms of attack); the
+        // point is that the burst starts immediately, not after 500 ms.
+        let head = (buffer.rate as usize / 100).min(buffer.frames.len());
+        assert!(
+            buffer.frames[..head].iter().any(|s| s.abs() > 0.01),
+            "attack is not at the head of the sample"
+        );
+    }
+
+    /// The two ceilings together: `take(MAX_FRAMES)` bounds the read, `finish`
+    /// then keeps only the first 2 s. A file longer than both must come back as
+    /// exactly the 2 s window rather than the whole payload.
+    #[test]
+    fn caps_absurd_frame_counts() {
+        let rate = 44_100u32;
+        let mut samples = vec![0i16; MAX_FRAMES + 1];
+        for (i, s) in samples.iter_mut().enumerate() {
+            *s = ((i as f32 * 0.01).sin() * 4_000.0) as i16;
+        }
+        let bytes = wav(rate, &samples);
+        let buffer = decode(&bytes, "wav").expect("decode");
+        assert_eq!(
+            buffer.frames.len(),
+            rate as usize * 2,
+            "cap did not truncate a {}-sample file",
+            samples.len()
+        );
+        assert!(buffer.frames.len() <= MAX_FRAMES);
+    }
+
+    /// A `data` chunk claiming more than the file holds must not panic; the
+    /// decoder either stops at the real payload or reports the file as broken.
+    #[test]
+    fn survives_a_lied_about_data_size() {
+        let rate = 44_100u32;
+        let samples = vec![1_000i16; 8_000];
+        let mut bytes = wav(rate, &samples);
+        // Even, so hound's sample-size check still passes.
+        bytes[40..44].copy_from_slice(&(u32::MAX - 1).to_le_bytes());
+        if let Ok(buffer) = decode(&bytes, "wav") {
+            assert!(buffer.frames.len() <= MAX_FRAMES);
+        }
+    }
+
+    #[test]
+    fn rejects_non_audio() {
+        assert!(decode(b"not a wav file at all, but long enough", "wav").is_err());
+        assert!(decode(b"tiny", "wav").is_err());
+    }
 }
