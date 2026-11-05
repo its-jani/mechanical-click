@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
@@ -129,15 +130,33 @@ pub enum SampleSource {
     File(PathBuf),
 }
 
+/// Largest sample file the engine will read into memory. Anything bigger is
+/// either a mistake or hostile, and `decode` only ever keeps ~2 s of it.
+const MAX_SAMPLE_BYTES: u64 = 64 * 1024 * 1024;
+
 impl SampleSource {
+    /// Identity used for the decoded-sample cache. Embedded samples are keyed by
+    /// their address and length (distinct statics, never rewritten); files are
+    /// keyed by path plus a cheap size/mtime stamp, so replacing a file in place
+    /// - the usual way to edit a pack - invalidates the entry.
     pub fn key(&self) -> String {
         match self {
             SampleSource::Embedded(bytes, ext) => {
                 format!("builtin:{ext}:{}:{}", bytes.len(), bytes.as_ptr() as usize)
             }
             SampleSource::File(path) => {
-                let len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-                format!("file:{}:{len}", path.display())
+                let stamp = fs::metadata(path)
+                    .map(|m| {
+                        let modified = m
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        format!("{}-{modified}", m.len())
+                    })
+                    .unwrap_or_else(|_| "missing".into());
+                format!("file:{}:{stamp}", path.display())
             }
         }
     }
@@ -146,6 +165,15 @@ impl SampleSource {
         match self {
             SampleSource::Embedded(bytes, _) => Ok(bytes.to_vec()),
             SampleSource::File(path) => {
+                let len = fs::metadata(path)
+                    .map(|m| m.len())
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                if len > MAX_SAMPLE_BYTES {
+                    return Err(format!(
+                        "sample is too large ({} MB); trim it before importing",
+                        len / (1024 * 1024)
+                    ));
+                }
                 fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
             }
         }
@@ -179,7 +207,9 @@ struct Builtin {
     kind: SwitchKind,
     blurb: &'static str,
     press: &'static [u8],
-    release: &'static [u8],
+    /// `None` when the source recording has no separable top-out; inventing one
+    /// would just be a quieter copy of the press.
+    release: Option<&'static [u8]>,
 }
 
 const BUILTINS: &[Builtin] = &[
@@ -189,7 +219,9 @@ const BUILTINS: &[Builtin] = &[
         kind: SwitchKind::Clicky,
         blurb: "Sharp click jacket with a bright plastic snap.",
         press: include_bytes!("../assets/default_sounds/cherry-mx-blue-press.wav"),
-        release: include_bytes!("../assets/default_sounds/cherry-mx-blue-up.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/cherry-mx-blue-up.wav"
+        )),
     },
     Builtin {
         id: "cherry-mx-brown",
@@ -197,7 +229,9 @@ const BUILTINS: &[Builtin] = &[
         kind: SwitchKind::Tactile,
         blurb: "Soft tactile bump, no click, warm housing thock.",
         press: include_bytes!("../assets/default_sounds/cherry-mx-brown-press.wav"),
-        release: include_bytes!("../assets/default_sounds/cherry-mx-brown-up.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/cherry-mx-brown-up.wav"
+        )),
     },
     Builtin {
         id: "gateron-red",
@@ -205,7 +239,9 @@ const BUILTINS: &[Builtin] = &[
         kind: SwitchKind::Linear,
         blurb: "Smooth linear travel with a low, quick bottom-out.",
         press: include_bytes!("../assets/default_sounds/gateron-red-press.wav"),
-        release: include_bytes!("../assets/default_sounds/gateron-red-up.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/gateron-red-up.wav"
+        )),
     },
     Builtin {
         id: "novelkeys-cream",
@@ -213,7 +249,9 @@ const BUILTINS: &[Builtin] = &[
         kind: SwitchKind::Thocky,
         blurb: "Full POM body, deep marbly thock with a long tail.",
         press: include_bytes!("../assets/default_sounds/novelkeys-cream-press.wav"),
-        release: include_bytes!("../assets/default_sounds/novelkeys-cream-up.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/novelkeys-cream-up.wav"
+        )),
     },
     Builtin {
         id: "buckling-spring",
@@ -221,7 +259,38 @@ const BUILTINS: &[Builtin] = &[
         kind: SwitchKind::Vintage,
         blurb: "1980s IBM clack with a ringing steel spring.",
         press: include_bytes!("../assets/default_sounds/buckling-spring-press.wav"),
-        release: include_bytes!("../assets/default_sounds/buckling-spring-up.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/buckling-spring-up.wav"
+        )),
+    },
+    Builtin {
+        id: "keypunch",
+        name: "Mintty Keypunch",
+        kind: SwitchKind::Clicky,
+        blurb: "Recorded punch: bright attack over a dense, rattly housing.",
+        press: include_bytes!("../assets/default_sounds/keypunch-press.wav"),
+        // One keystroke only: the recording has no key-up event to cut.
+        release: None,
+    },
+    Builtin {
+        id: "keytyping-bright",
+        name: "Mintty Keytyping Bright",
+        kind: SwitchKind::Clicky,
+        blurb: "Crisp bottom-out with a separate, real top-out tick.",
+        press: include_bytes!("../assets/default_sounds/keytyping-bright-press.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/keytyping-bright-up.wav"
+        )),
+    },
+    Builtin {
+        id: "keytyping-deep",
+        name: "Mintty Keytyping Deep",
+        kind: SwitchKind::Thocky,
+        blurb: "Hollow, low bottom-out with a spring rattle on the way up.",
+        press: include_bytes!("../assets/default_sounds/keytyping-deep-press.wav"),
+        release: Some(include_bytes!(
+            "../assets/default_sounds/keytyping-deep-up.wav"
+        )),
     },
 ];
 
@@ -236,7 +305,7 @@ pub fn builtin_profiles() -> Vec<Profile> {
             author: "Mechanical Click".into(),
             builtin: true,
             press: SampleSource::Embedded(b.press, "wav"),
-            release: Some(SampleSource::Embedded(b.release, "wav")),
+            release: b.release.map(|bytes| SampleSource::Embedded(bytes, "wav")),
             folder: None,
         })
         .collect()
@@ -376,7 +445,9 @@ pub fn scan_library() -> Vec<Profile> {
         .filter(|p| p.is_dir())
         .filter_map(|p| load_pack(&p))
         .collect();
-    profiles.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    // Names are short and a rescan is rare, so the lower-case keys are cheap;
+    // `sort_by_cached_key` keeps it to one allocation per profile.
+    profiles.sort_by_cached_key(|p| p.name.to_lowercase());
     profiles
 }
 

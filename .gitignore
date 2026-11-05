@@ -1,1 +1,6 @@
 /target
+
+# Locally built offline asset tools (the committed gen_assets.exe is tracked on
+# purpose; anything rebuilt here must not sneak into a release commit).
+/tools/*.exe
+/tools/*.pdb
