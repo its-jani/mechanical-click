@@ -21,13 +21,20 @@ everywhere — browser, terminal, IDE, games.
   over bounded channels to a fixed voice pool, so sound follows the click.
 - **Switch library** — Cherry MX Blue/Brown, Gateron Red, Holy Panda, Kailh Box
   Jade, Topre 45g, Alpine Winter, MX Speed Silver, Buckling Spring, Novelkeys
-  Cream, and more — each with separate press and key-up samples.
+  Cream, Mintty Keypunch, Mintty Keytyping Bright and Mintty Keytyping Deep.
+  Every synthesised switch has its own key-up sample; recorded packs ship a
+  key-up only when the recording actually contains one (Mintty Keypunch is a
+  single keystroke, so it is press-only rather than a faked release).
+- **Library controls** — live search, filter pills per switch family, a sort
+  cycler (name, press length, family) and a press + key-up waveform on every
+  row, so you can audition both halves of a switch without switching globally.
 - **Sound Store** — install bundled packs offline, or point the app at any
   `manifest.json` URL (or local folder) to download community packs as zips.
-- **Per-app profiles, volume, pitch and rate controls**, mute-on-game, and
-  start-with-Windows autostart.
-- **Tray-first** — closes to the system tray; launch with `--background` to
-  start hidden.
+- **Volume, latency and behaviour controls** — output level up to 200 %, an
+  4-40 ms buffer target, key-up samples, auto-repeat filtering and whether
+  synthetic (macro / remote-desktop) keystrokes also click.
+- **Tray-first** — closes to the system tray, with profile and volume shortcuts
+  in the tray menu; launch with `--background` to start hidden.
 - **Lightweight** — single static-feeling exe built with `lto + strip`; the UI
   (egui) and telemetry run on the same handful of threads.
 
@@ -103,10 +110,19 @@ Developer notes:
   exe too (`mechanical-click.exe --smoke-test`, attaches to the parent
   console). Exit codes: `0` pass, `1` failed check, `124` init watchdog fired.
 - `cargo test` runs the unit tests (manifest parsing, relative URL resolution,
-  and a guard that every bundled sample decodes).
+  WAV decoding, plus guards that every bundled and built-in sample decodes and
+  is a real audio event rather than silence).
 - Synthesized demo assets and the app icon are generated offline by
   `rustc --edition 2021 -O tools/gen_assets.rs -o tools/gen_assets.exe`
   followed by `tools/gen_assets.exe assets`.
+- The recorded packs are cut from their source clips by
+  `rustc --edition 2024 -O tools/build_samples.rs -o tools/build_samples.exe`
+  followed by `tools/build_samples.exe <sources> assets/default_sounds`. The
+  sources are not stored in the repository; the tool expects
+  `src-keypunch.wav`, `src-keytyping3.wav` and `src-keytyping4.wav` (mono or
+  stereo PCM WAV) in that folder. `up` cuts must be a separate event in the
+  take, never a shorter copy of the press - a pack without one simply emits no
+  `*-up.wav` and is declared `release: None`.
 
 ## Sound packs & the store
 
@@ -157,8 +173,12 @@ allocates nothing.
 ## Credits
 
 - Audio samples for the **SoundFX Keyboard Press** pack come from the SoundFX
-  library; the **Mintty Keytyping** pack samples come from the
-  [Mintty](https://mintty.github.io/) terminal distribution.
+  library; the **Mintty** packs (`Keytyping`, `Keytyping Bright`, `Keytyping
+  Deep`, `Keypunch`) are cut from sound files shipped with the
+  [Mintty](https://mintty.github.io/) terminal, contributed to that project
+  under a Creative Commons licence.
+- Recorded samples are trimmed, high-passed and level-matched by
+  `tools/build_samples.rs`; they are stored as 16-bit mono 44.1 kHz WAV.
 - Switch sounds not recorded from real hardware are synthesized by
   `tools/gen_assets.rs`.
 
