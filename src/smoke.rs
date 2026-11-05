@@ -82,7 +82,11 @@ pub fn run() -> i32 {
     } else {
         say(&format!(
             "      FAIL: {}",
-            engine.status.error.as_deref().unwrap_or("output stream not running")
+            engine
+                .status
+                .error
+                .as_deref()
+                .unwrap_or("output stream not running")
         ));
         failures += 1;
     }
@@ -101,12 +105,14 @@ pub fn run() -> i32 {
         failures += 1;
     }
 
-    // Every bundled store sample must decode into RAM.
+    // Every bundled store sample and every built-in profile must decode.
     let mut decoded = 0usize;
     let mut broken = Vec::new();
     for pack in store::bundled_catalog() {
         if let PackSource::Bundled { press, release } = &pack.source {
-            for (name, bytes) in [("press", press), ("release", release)] {
+            let halves = [("press", Some(*press)), ("release", *release)];
+            for (name, bytes) in halves {
+                let Some(bytes) = bytes else { continue };
                 match decode::decode(bytes, "wav") {
                     Ok(_) => decoded += 1,
                     Err(e) => broken.push(format!("{} {name}: {e}", pack.id)),
@@ -114,9 +120,37 @@ pub fn run() -> i32 {
             }
         }
     }
+    for profile in &profiles {
+        let release_id = profile
+            .release
+            .as_ref()
+            .map(|src| src.key())
+            .unwrap_or_default();
+        let sources = std::iter::once(&profile.press)
+            .chain(profile.release.as_ref())
+            .cloned();
+        for source in sources {
+            let name = if source.key() == release_id {
+                "release"
+            } else {
+                "press"
+            };
+            let bytes = match source.read() {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    broken.push(format!("{} {name}: {e}", profile.id));
+                    continue;
+                }
+            };
+            match decode::decode(&bytes, source.extension()) {
+                Ok(_) => decoded += 1,
+                Err(e) => broken.push(format!("{} {name}: {e}", profile.id)),
+            }
+        }
+    }
     if broken.is_empty() {
         say(&format!(
-            "      ok: {decoded} bundled samples decoded into memory ({} profiles selectable)",
+            "      ok: {decoded} samples decoded into memory ({} profiles selectable)",
             profiles.len()
         ));
     } else {

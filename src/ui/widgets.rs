@@ -3,8 +3,8 @@
 //! themes stay pixel-consistent.
 
 use egui::{
-    Align2, Color32, CornerRadius, Layout, Mesh, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
-    Ui, UiBuilder, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, Layout, Mesh, Pos2, Rect, Response, RichText, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
 use super::theme::{self, Palette, RADIUS_CARD, RADIUS_CTRL, alpha, mix};
@@ -561,6 +561,204 @@ pub fn keycap(ui: &mut Ui, pal: &Palette, label: &str, size: Vec2, press: f32, a
     }
 }
 
+// ---------------------------------------------------------------------------
+// Filter controls
+// ---------------------------------------------------------------------------
+
+/// Rounded pill used for library filters. `count` dims the pill when it holds no
+/// profiles, so an empty filter is obvious before it is clicked.
+pub fn chip(ui: &mut Ui, pal: &Palette, label: &str, selected: bool, count: usize) -> Response {
+    let font = theme::medium(11.0);
+    let text = format!("{label} {count}");
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font.clone(), Color32::WHITE);
+    let size = vec2(galley.size().x + 22.0, 25.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_responsive(response.id, response.hovered());
+    let dim = count == 0 && !selected;
+    let text_color = if selected {
+        pal.text
+    } else if dim {
+        pal.text_faint
+    } else {
+        pal.text_muted
+    };
+    let fill = if selected {
+        alpha(pal.accent, 0.16)
+    } else {
+        alpha(pal.surface_hi, hover * 0.8)
+    };
+    let stroke = if selected {
+        alpha(pal.accent, 0.6)
+    } else {
+        pal.border_soft
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(12), fill);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(12),
+        Stroke::new(1.0, stroke),
+        StrokeKind::Inside,
+    );
+    painter.galley(
+        pos2(
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - galley.size().y * 0.5,
+        ),
+        ui.painter().layout_no_wrap(text, font, text_color),
+        text_color,
+    );
+    response
+}
+
+/// Compact pill that carries the sort icon plus its label.
+pub fn sort_pill(ui: &mut Ui, pal: &Palette, label: &str) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), theme::medium(11.0), pal.text);
+    let size = vec2(galley.size().x + 38.0, 25.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_responsive(response.id, response.hovered());
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(12),
+        alpha(pal.surface_hi, 0.5 + hover * 0.5),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(12),
+        Stroke::new(1.0, pal.border_soft),
+        StrokeKind::Inside,
+    );
+    draw_icon(
+        painter,
+        Rect::from_min_size(
+            pos2(rect.left() + 9.0, rect.center().y - 7.0),
+            vec2(14.0, 14.0),
+        ),
+        Icon::Sort,
+        if response.hovered() {
+            pal.accent
+        } else {
+            pal.text_muted
+        },
+        1.5,
+    );
+    painter.text(
+        pos2(rect.left() + 28.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::medium(11.0),
+        pal.text,
+    );
+    response
+}
+
+/// Underlined text button; used for actions that must not compete with cards.
+pub fn text_button(ui: &mut Ui, pal: &Palette, label: &str) -> Response {
+    let font = theme::medium(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), pal.text_muted);
+    let size = vec2(galley.size().x + 2.0, 20.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let color = if response.hovered() {
+        pal.accent
+    } else {
+        pal.text_muted
+    };
+    let painter = ui.painter();
+    painter.galley(
+        pos2(rect.left(), rect.center().y - galley.size().y * 0.5),
+        ui.painter().layout_no_wrap(label.to_string(), font, color),
+        color,
+    );
+    painter.line_segment(
+        [
+            pos2(rect.left(), rect.bottom() - 1.0),
+            pos2(rect.right(), rect.bottom() - 1.0),
+        ],
+        Stroke::new(1.0, alpha(color, 0.5)),
+    );
+    response
+}
+
+/// Search box with an icon, placeholder and a clear affordance.
+pub fn search_field(
+    ui: &mut Ui,
+    pal: &Palette,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(RADIUS_CTRL), pal.input);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS_CTRL),
+        Stroke::new(1.0, pal.border),
+        StrokeKind::Inside,
+    );
+    draw_icon(
+        painter,
+        Rect::from_min_size(
+            pos2(rect.left() + 9.0, rect.center().y - 7.5),
+            vec2(15.0, 15.0),
+        ),
+        Icon::Search,
+        pal.text_faint,
+        1.5,
+    );
+    let clear_w = if value.is_empty() { 0.0 } else { 24.0 };
+    let inner = Rect::from_min_max(
+        pos2(rect.left() + 30.0, rect.center().y - 11.0),
+        pos2(rect.right() - 8.0 - clear_w, rect.center().y + 11.0),
+    );
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::top_down(egui::Align::Center)),
+    );
+    let response = child.add(
+        egui::TextEdit::singleline(value)
+            .hint_text(hint)
+            .desired_width(inner.width())
+            .font(theme::font(12.0))
+            .text_color(pal.text),
+    );
+    if clear_w > 0.0 {
+        let clear_rect = Rect::from_min_size(
+            pos2(rect.right() - 22.0, rect.center().y - 9.0),
+            vec2(18.0, 18.0),
+        );
+        let clear = ui.put(
+            clear_rect,
+            egui::Button::new(RichText::new(" ").size(1.0))
+                .fill(Color32::TRANSPARENT)
+                .sense(Sense::click()),
+        );
+        draw_icon(
+            ui.painter(),
+            clear_rect.shrink(3.0),
+            Icon::Clear,
+            pal.text_muted,
+            1.6,
+        );
+        if clear.clicked() {
+            value.clear();
+        }
+    }
+    response
+}
+
 pub fn stat_chip(ui: &mut Ui, pal: &Palette, label: &str, value: &str, accent: Color32) {
     let font = theme::mono(11.0);
     let value_galley = ui.painter().layout_no_wrap(value.to_string(), font, accent);
@@ -607,6 +805,9 @@ pub enum Icon {
     Play,
     Trash,
     Theme,
+    Search,
+    Clear,
+    Sort,
 }
 
 pub fn draw_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, width: f32) {
@@ -691,6 +892,19 @@ pub fn draw_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32
             }
             pts.push(p(12.0, 4.0));
             painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+        }
+        Icon::Search => {
+            painter.circle_stroke(p(10.5, 10.5), 6.0 * s, stroke);
+            line((15.0, 15.0), (20.0, 20.0));
+        }
+        Icon::Clear => {
+            line((7.0, 7.0), (17.0, 17.0));
+            line((17.0, 7.0), (7.0, 17.0));
+        }
+        Icon::Sort => {
+            line((5.0, 7.0), (19.0, 7.0));
+            line((5.0, 12.0), (15.0, 12.0));
+            line((5.0, 17.0), (11.0, 17.0));
         }
     }
 }

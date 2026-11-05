@@ -21,7 +21,8 @@ pub enum PackSource {
     /// Shipped with the executable; installing just writes the files out.
     Bundled {
         press: &'static [u8],
-        release: &'static [u8],
+        /// `None` for recordings that contain no separable key-up event.
+        release: Option<&'static [u8]>,
     },
     /// Fetched from a manifest URL (http(s), `file://` or a plain path).
     Remote { url: String },
@@ -65,7 +66,7 @@ struct Bundled {
     version: &'static str,
     featured: bool,
     press: &'static [u8],
-    release: &'static [u8],
+    release: Option<&'static [u8]>,
 }
 
 const BUNDLED: &[Bundled] = &[
@@ -78,7 +79,9 @@ const BUNDLED: &[Bundled] = &[
         version: "1.2.0",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/holy-panda-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/holy-panda-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/holy-panda-up.wav"
+        )),
     },
     Bundled {
         id: "kailh-box-jade",
@@ -89,7 +92,9 @@ const BUNDLED: &[Bundled] = &[
         version: "1.1.0",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/kailh-box-jade-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/kailh-box-jade-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/kailh-box-jade-up.wav"
+        )),
     },
     Bundled {
         id: "topre-45g",
@@ -100,7 +105,9 @@ const BUNDLED: &[Bundled] = &[
         version: "1.0.3",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/topre-45g-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/topre-45g-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/topre-45g-up.wav"
+        )),
     },
     Bundled {
         id: "alpine-winter",
@@ -111,7 +118,9 @@ const BUNDLED: &[Bundled] = &[
         version: "2.0.0",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/alpine-winter-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/alpine-winter-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/alpine-winter-up.wav"
+        )),
     },
     Bundled {
         id: "mx-speed-silver",
@@ -122,7 +131,9 @@ const BUNDLED: &[Bundled] = &[
         version: "1.0.0",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/mx-speed-silver-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/mx-speed-silver-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/mx-speed-silver-up.wav"
+        )),
     },
     Bundled {
         id: "keyboard-press",
@@ -133,7 +144,9 @@ const BUNDLED: &[Bundled] = &[
         version: "1.0.0",
         featured: true,
         press: include_bytes!("../../assets/default_sounds/keyboard-press-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/keyboard-press-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/keyboard-press-up.wav"
+        )),
     },
     Bundled {
         id: "keytyping",
@@ -144,7 +157,47 @@ const BUNDLED: &[Bundled] = &[
         version: "1.0.0",
         featured: false,
         press: include_bytes!("../../assets/default_sounds/keytyping-press.wav"),
-        release: include_bytes!("../../assets/default_sounds/keytyping-up.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/keytyping-up.wav"
+        )),
+    },
+    Bundled {
+        id: "keypunch",
+        name: "Mintty Keypunch",
+        kind: SwitchKind::Clicky,
+        author: "Mintty",
+        blurb: "One recorded keystroke, punchy and loud, with a bright housing rattle.",
+        version: "1.0.0",
+        featured: false,
+        press: include_bytes!("../../assets/default_sounds/keypunch-press.wav"),
+        // The recording holds a single keystroke; there is no top-out to ship.
+        release: None,
+    },
+    Bundled {
+        id: "keytyping-bright",
+        name: "Mintty Keytyping Bright",
+        kind: SwitchKind::Clicky,
+        author: "Mintty",
+        blurb: "Short click bottom-out plus the real top-out tick from the same take.",
+        version: "1.0.0",
+        featured: false,
+        press: include_bytes!("../../assets/default_sounds/keytyping-bright-press.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/keytyping-bright-up.wav"
+        )),
+    },
+    Bundled {
+        id: "keytyping-deep",
+        name: "Mintty Keytyping Deep",
+        kind: SwitchKind::Thocky,
+        author: "Mintty",
+        blurb: "The low end of the mintty takes: hollow thock, spring rattle release.",
+        version: "1.0.0",
+        featured: false,
+        press: include_bytes!("../../assets/default_sounds/keytyping-deep-press.wav"),
+        release: Some(include_bytes!(
+            "../../assets/default_sounds/keytyping-deep-up.wav"
+        )),
     },
 ];
 
@@ -158,7 +211,7 @@ pub fn bundled_catalog() -> Vec<StorePack> {
             author: b.author.to_string(),
             description: b.blurb.to_string(),
             version: b.version.to_string(),
-            size: (b.press.len() + b.release.len()) as u64,
+            size: (b.press.len() + b.release.unwrap_or(&[]).len()) as u64,
             featured: b.featured,
             source: PackSource::Bundled {
                 press: b.press,
@@ -356,7 +409,7 @@ impl Store {
                         &pack.author,
                         &pack.description,
                         press,
-                        Some(release),
+                        *release,
                     )
                     .map(|_| ()),
                     PackSource::Remote { url } => download_and_extract(&pack, url, &tx),
@@ -557,16 +610,90 @@ mod tests {
         assert_eq!(packs[0].kind, SwitchKind::Tactile);
     }
 
+    /// Every shipped half of every bundled pack must decode.
     #[test]
     fn bundled_samples_decode() {
         for pack in bundled_catalog() {
             let PackSource::Bundled { press, release } = pack.source else {
                 unreachable!("bundled catalogue only contains bundled packs");
             };
-            for (name, bytes) in [("press", press), ("release", release)] {
+            let halves = [("press", Some(press)), ("release", release)];
+            for (name, bytes) in halves {
+                let Some(bytes) = bytes else { continue };
                 crate::audio::decode::decode(bytes, "wav")
                     .unwrap_or_else(|e| panic!("{} {name}: {e}", pack.id));
             }
+        }
+    }
+
+    /// A pack that decodes but is silent for most of its length would feel like
+    /// the app froze, so keep the useful part dominant.
+    #[test]
+    fn bundled_samples_are_real_events() {
+        for pack in bundled_catalog() {
+            let PackSource::Bundled { press, release } = pack.source else {
+                continue;
+            };
+            let halves = [("press", Some(press)), ("release", release)];
+            for (name, bytes) in halves {
+                let Some(bytes) = bytes else { continue };
+                let buffer = crate::audio::decode::decode(bytes, "wav")
+                    .unwrap_or_else(|e| panic!("{} {name}: {e}", pack.id));
+                let peak = buffer.frames.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                assert!(peak > 0.15, "{} {name} is nearly silent", pack.id);
+                assert!(
+                    buffer.duration_ms() > 3.0,
+                    "{} {name} is too short to be a sample",
+                    pack.id
+                );
+            }
+        }
+    }
+
+    /// A press-only pack must not claim a key-up sample, and the pack folders
+    /// it writes must therefore contain exactly one audio file.
+    #[test]
+    fn press_only_packs_are_declared_as_such() {
+        let keypunch = bundled_catalog()
+            .into_iter()
+            .find(|p| p.id == "keypunch")
+            .expect("keypunch is bundled");
+        let PackSource::Bundled { release, .. } = keypunch.source else {
+            unreachable!();
+        };
+        assert!(
+            release.is_none(),
+            "keypunch has no real top-out; it must not ship a re-cut press"
+        );
+    }
+
+    /// Store ids become folder names, so they must be slug-safe and unique.
+    /// Built-ins deliberately share ids with their store twin (installing a
+    /// bundled pack just writes it out), so only the two sets are checked.
+    #[test]
+    fn pack_ids_are_safe_and_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for pack in bundled_catalog() {
+            assert_eq!(
+                pack.id,
+                config::slug(&pack.id),
+                "{} needs a slug id",
+                pack.id
+            );
+            assert!(
+                seen.insert(pack.id.clone()),
+                "duplicate store pack id {}",
+                pack.id
+            );
+        }
+        let mut seen = std::collections::HashSet::new();
+        for profile in config::builtin_profiles() {
+            assert_eq!(profile.id, config::slug(&profile.id));
+            assert!(
+                seen.insert(profile.id.clone()),
+                "duplicate built-in profile id {}",
+                profile.id
+            );
         }
     }
 }

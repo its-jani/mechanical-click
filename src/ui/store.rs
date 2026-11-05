@@ -254,6 +254,7 @@ fn featured_card(
     });
 }
 
+#[allow(clippy::too_many_arguments)] // one call site per card, all state is read-only
 fn pack_card(
     ui: &mut Ui,
     pal: &Palette,

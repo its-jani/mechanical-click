@@ -73,7 +73,7 @@ impl Nav {
         match self {
             Nav::Home => "Pick the switch that follows your keyboard.",
             Nav::Store => "Download community packs straight into your library.",
-            Nav::Library => "Every profile installed on this machine.",
+            Nav::Library => "Search, audition and manage every profile on this machine.",
             Nav::Settings => "Audio engine, behaviour and Windows integration.",
         }
     }
@@ -84,6 +84,7 @@ pub enum Action {
     Nav(Nav),
     Select(String),
     PreviewProfile(String),
+    PreviewRelease(String),
     PreviewPack(String),
     InstallPack(String),
     Delete(String),
@@ -99,7 +100,44 @@ pub enum Action {
     ToggleEnabled,
     DismissHint,
     CopyExample,
+    /// Library filter pill: `None` clears the kind filter.
+    FilterKind(Option<crate::config::SwitchKind>),
+    /// Library search box.
+    LibrarySearch(String),
+    /// Library sort pill: cycles name A-Z -> Z-A -> press length -> family.
+    CycleSort,
+    ClearLibraryFilters,
     Exit,
+}
+
+/// How the library rows are ordered. Cycled by the sort pill.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LibrarySort {
+    NameAsc,
+    NameDesc,
+    PressDesc,
+    Kind,
+}
+
+impl LibrarySort {
+    /// Next mode in the pill's cycle.
+    pub fn next(self) -> Self {
+        match self {
+            LibrarySort::NameAsc => LibrarySort::NameDesc,
+            LibrarySort::NameDesc => LibrarySort::PressDesc,
+            LibrarySort::PressDesc => LibrarySort::Kind,
+            LibrarySort::Kind => LibrarySort::NameAsc,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LibrarySort::NameAsc => "Name A-Z",
+            LibrarySort::NameDesc => "Name Z-A",
+            LibrarySort::PressDesc => "Longest press",
+            LibrarySort::Kind => "By family",
+        }
+    }
 }
 
 pub struct Toast {
@@ -137,6 +175,10 @@ pub struct App {
     toasts: Vec<Toast>,
     url_input: String,
     store_note: Option<(String, bool)>,
+    /// Library page filters, kept between page visits on purpose.
+    library_query: String,
+    library_kind: Option<crate::config::SwitchKind>,
+    library_sort: LibrarySort,
     perf: Perf,
     tray: Option<Tray>,
     tray_error: Option<String>,
@@ -169,10 +211,10 @@ impl App {
 
         let mut profiles = config::builtin_profiles();
         profiles.extend(config::scan_library());
-        if !profiles.iter().any(|p| p.id == cfg.profile_id) {
-            if let Some(first) = profiles.first() {
-                cfg.profile_id = first.id.clone();
-            }
+        if !profiles.iter().any(|p| p.id == cfg.profile_id)
+            && let Some(first) = profiles.first()
+        {
+            cfg.profile_id = first.id.clone();
         }
         cfg.start_with_windows = crate::platform::autostart_enabled();
         let installed: HashSet<String> = profiles
@@ -184,16 +226,16 @@ impl App {
         let mut waveform = vec![0.0; 64];
         let mut press_ms = 0.0;
         let mut release_ms = 0.0;
-        if let Some(active) = profiles.iter().find(|p| p.id == cfg.profile_id) {
-            if engine.apply_profile(active).is_ok() {
-                waveform = engine.waveform(&active.press, 64);
-                press_ms = engine.sample_duration_ms(&active.press);
-                release_ms = active
-                    .release
-                    .as_ref()
-                    .map(|src| engine.sample_duration_ms(src))
-                    .unwrap_or(0.0);
-            }
+        if let Some(active) = profiles.iter().find(|p| p.id == cfg.profile_id)
+            && engine.apply_profile(active).is_ok()
+        {
+            waveform = engine.waveform(&active.press, 64);
+            press_ms = engine.sample_duration_ms(&active.press);
+            release_ms = active
+                .release
+                .as_ref()
+                .map(|src| engine.sample_duration_ms(src))
+                .unwrap_or(0.0);
         }
 
         let (hook, hook_error) = match hook::spawn(engine.sender()) {
@@ -255,6 +297,9 @@ impl App {
             rate: Vec::new(),
             toasts: Vec::new(),
             store_note: None,
+            library_query: String::new(),
+            library_kind: None,
+            library_sort: LibrarySort::NameAsc,
             perf: Perf::new(),
             tray,
             tray_error,
@@ -350,11 +395,13 @@ impl App {
     fn refresh_library(&mut self) {
         let mut profiles = config::builtin_profiles();
         profiles.extend(config::scan_library());
-        if !profiles.iter().any(|p| p.id == self.cfg.profile_id) {
-            if let Some(first) = profiles.first() {
-                self.cfg.profile_id = first.id.clone();
-            }
+        if !profiles.iter().any(|p| p.id == self.cfg.profile_id)
+            && let Some(first) = profiles.first()
+        {
+            self.cfg.profile_id = first.id.clone();
         }
+        // Paths can disappear between scans; never serve a deleted pack from RAM.
+        self.engine.purge_missing();
         self.profiles = profiles;
         self.installed = self
             .profiles
@@ -580,10 +627,11 @@ impl App {
             self.pal = Palette::for_theme(self.cfg.theme);
             theme::apply(ctx, &self.pal);
         }
-        if self.dirty && self.last_edit.elapsed() > Duration::from_millis(500) {
-            if self.cfg.save().is_ok() {
-                self.dirty = false;
-            }
+        if self.dirty
+            && self.last_edit.elapsed() > Duration::from_millis(500)
+            && self.cfg.save().is_ok()
+        {
+            self.dirty = false;
         }
     }
 
@@ -610,10 +658,25 @@ impl App {
             }
             Action::Select(id) => self.select_profile(&id),
             Action::PreviewProfile(id) => {
-                if let Some(source) = self.profile(&id).map(|p| p.press.clone()) {
-                    if let Err(err) = self.engine.preview(&source) {
-                        self.toast("Cannot preview", Some(err), self.pal.danger);
+                if let Some(source) = self.profile(&id).map(|p| p.press.clone())
+                    && let Err(err) = self.engine.preview(&source)
+                {
+                    self.toast("Cannot preview", Some(err), self.pal.danger);
+                }
+            }
+            Action::PreviewRelease(id) => {
+                let source = self.profile(&id).and_then(|p| p.release.clone());
+                match source {
+                    Some(source) => {
+                        if let Err(err) = self.engine.preview(&source) {
+                            self.toast("Cannot preview", Some(err), self.pal.danger);
+                        }
                     }
+                    None => self.toast(
+                        "No key-up sample",
+                        Some("This profile only has a press sound.".into()),
+                        self.pal.warn,
+                    ),
                 }
             }
             Action::PreviewPack(id) => {
@@ -641,30 +704,28 @@ impl App {
             Action::Delete(id) => self.confirm_delete = Some(id),
             Action::CancelDelete => self.confirm_delete = None,
             Action::ConfirmDelete => {
-                if let Some(id) = self.confirm_delete.take() {
-                    if let Some(profile) = self.profile(&id).cloned() {
-                        let was_active = self.cfg.profile_id == profile.id;
-                        match config::delete_pack(&profile) {
-                            Ok(()) => {
-                                if was_active {
-                                    self.cfg.profile_id.clear();
-                                }
-                                self.refresh_library();
-                                if was_active {
-                                    let next = self.cfg.profile_id.clone();
-                                    self.select_profile(&next);
-                                }
-                                self.toast(
-                                    format!("{} removed", profile.name),
-                                    Some("The files were deleted from your library.".into()),
-                                    self.pal.warn,
-                                );
-                                self.touch();
+                if let Some(id) = self.confirm_delete.take()
+                    && let Some(profile) = self.profile(&id).cloned()
+                {
+                    let was_active = self.cfg.profile_id == profile.id;
+                    match config::delete_pack(&profile) {
+                        Ok(()) => {
+                            if was_active {
+                                self.cfg.profile_id.clear();
                             }
-                            Err(err) => {
-                                self.toast("Cannot delete pack", Some(err), self.pal.danger)
+                            self.refresh_library();
+                            if was_active {
+                                let next = self.cfg.profile_id.clone();
+                                self.select_profile(&next);
                             }
+                            self.toast(
+                                format!("{} removed", profile.name),
+                                Some("The files were deleted from your library.".into()),
+                                self.pal.warn,
+                            );
+                            self.touch();
                         }
+                        Err(err) => self.toast("Cannot delete pack", Some(err), self.pal.danger),
                     }
                 }
             }
@@ -726,6 +787,13 @@ impl App {
                     Some("Paste it next to your zip files.".into()),
                     self.pal.accent,
                 );
+            }
+            Action::FilterKind(kind) => self.library_kind = kind,
+            Action::LibrarySearch(query) => self.library_query = query,
+            Action::CycleSort => self.library_sort = self.library_sort.next(),
+            Action::ClearLibraryFilters => {
+                self.library_query.clear();
+                self.library_kind = None;
             }
             Action::Exit => {
                 self.quitting = true;
@@ -1073,9 +1141,7 @@ fn nav_button(ui: &mut Ui, pal: &Palette, icon: Icon, label: &str, active: bool)
             alpha(pal.surface_hi, hover * 0.75),
         );
     }
-    let text_color = if active {
-        pal.text
-    } else if response.hovered() {
+    let text_color = if active || response.hovered() {
         pal.text
     } else {
         pal.text_muted
