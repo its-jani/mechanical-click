@@ -1,4 +1,4 @@
-# Mechanical Click
+# Mechanical Click:
 
 **Global mechanical keyboard sounds for Windows.**
 
