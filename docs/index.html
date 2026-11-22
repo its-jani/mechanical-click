@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mechanical Click. Real switch sounds for Windows.</title>
+<meta name="description" content="Mechanical Click plays a real mechanical switch sound under every keypress, in every app, on Windows. One exe, no drivers, no admin rights, 15 switch packs.">
+<meta name="theme-color" content="#0A0E14">
+<meta property="og:title" content="Mechanical Click">
+<meta property="og:description" content="Real switch sounds under every keypress on Windows. One exe, no drivers, 15 packs.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/img/mark-64.png" sizes="64x64">
+<link rel="apple-touch-icon" href="assets/img/mark-256.png">
+<link rel="preload" href="assets/fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="assets/fonts/Geist-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="engine/scrollcraft.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<span data-sc-progress></span>
+<div class="sc-grain" aria-hidden="true"></div>
+
+<header class="hud">
+  <a class="hud__mark" href="#top">
+    <img src="assets/img/mark-64.png" width="20" height="20" alt="">
+    <span>Mechanical Click</span>
+  </a>
+  <span class="hud__rule" aria-hidden="true"></span>
+  <p class="hud__cell hud__cell--status">
+    <span class="pip" aria-hidden="true"></span>Hook armed
+  </p>
+  <p class="hud__cell hud__cell--pack"><span class="hud__k">Pack</span> <span data-bind="packname">Cherry MX Blue</span></p>
+  <p class="hud__cell hud__cell--vol"><span class="hud__k">Master</span> <span data-bind="vol">85</span><span class="hud__pct">%</span></p>
+  <button class="hud__sound" type="button" data-sound-toggle aria-pressed="true">
+    <span class="pip" aria-hidden="true"></span><span data-bind="soundlabel">Sound on</span>
+  </button>
+  <a class="cta cta--hud" href="https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe">Download</a>
+</header>
+
+<main id="top">
+
+  <!-- 1 recognition: a board you can press -->
+  <section class="hero" data-sc-act="flow" aria-labelledby="hero-title">
+    <div class="hero__ground" aria-hidden="true">
+      <div class="grid"></div>
+      <div class="lamp"></div>
+    </div>
+
+    <div class="hero__inner">
+      <div class="hero__copy">
+        <h1 class="display display--hero" id="hero-title">The click your laptop forgot.</h1>
+        <p class="body hero__lede">Mechanical Click plays a real switch sound under every keypress, in every app, on Windows. One exe, no drivers, no admin rights.</p>
+
+        <div class="now">
+          <p class="now__label">Active pack</p>
+          <p class="now__value" data-bind="packname">Cherry MX Blue</p>
+          <p class="now__meta" data-bind="packmeta">press + release, 44.1 kHz mono</p>
+          <p class="now__live"><span class="pip" aria-hidden="true"></span>Listening. Press a key.</p>
+        </div>
+
+        <a class="cta" href="https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe">Download</a>
+      </div>
+
+      <div class="hero__stage" aria-hidden="true">
+        <div class="deckwrap">
+          <div class="deck" data-deck>
+            <div class="deck__row">
+              <span class="key key--fn" data-key="Escape">esc</span>
+              <span class="key" data-key="Digit1">1</span><span class="key" data-key="Digit2">2</span><span class="key" data-key="Digit3">3</span><span class="key" data-key="Digit4">4</span><span class="key" data-key="Digit5">5</span><span class="key" data-key="Digit6">6</span><span class="key" data-key="Digit7">7</span><span class="key" data-key="Digit8">8</span><span class="key" data-key="Digit9">9</span><span class="key" data-key="Digit0">0</span><span class="key" data-key="Minus">-</span><span class="key" data-key="Equal">=</span>
+              <span class="key key--w2 key--fn" data-key="Backspace">back</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w15 key--fn" data-key="Tab">tab</span>
+              <span class="key" data-key="KeyQ">Q</span><span class="key" data-key="KeyW">W</span><span class="key" data-key="KeyE">E</span><span class="key" data-key="KeyR">R</span><span class="key" data-key="KeyT">T</span><span class="key" data-key="KeyY">Y</span><span class="key" data-key="KeyU">U</span><span class="key" data-key="KeyI">I</span><span class="key" data-key="KeyO">O</span><span class="key" data-key="KeyP">P</span><span class="key" data-key="BracketLeft">[</span><span class="key" data-key="BracketRight">]</span><span class="key" data-key="Backslash">\</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w18 key--fn" data-key="CapsLock">caps</span>
+              <span class="key" data-key="KeyA">A</span><span class="key" data-key="KeyS">S</span><span class="key" data-key="KeyD">D</span><span class="key" data-key="KeyF">F</span><span class="key" data-key="KeyG">G</span><span class="key" data-key="KeyH">H</span><span class="key" data-key="KeyJ">J</span><span class="key" data-key="KeyK">K</span><span class="key" data-key="KeyL">L</span><span class="key" data-key="Semicolon">;</span><span class="key" data-key="Quote">'</span>
+              <span class="key key--w22 key--fn" data-key="Enter">enter</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w25 key--fn" data-key="ShiftLeft">shift</span>
+              <span class="key" data-key="KeyZ">Z</span><span class="key" data-key="KeyX">X</span><span class="key" data-key="KeyC">C</span><span class="key" data-key="KeyV">V</span><span class="key" data-key="KeyB">B</span><span class="key" data-key="KeyN">N</span><span class="key" data-key="KeyM">M</span><span class="key" data-key="Comma">,</span><span class="key" data-key="Period">.</span><span class="key" data-key="Slash">/</span>
+              <span class="key key--w25 key--fn" data-key="ShiftRight">shift</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w15 key--fn" data-key="ControlLeft">ctrl</span>
+              <span class="key key--w15 key--fn" data-key="AltLeft">alt</span>
+              <span class="key key--space" data-key="Space">space</span>
+              <span class="key key--w15 key--fn" data-key="AltRight">alt</span>
+              <span class="key key--w15 key--fn" data-key="ControlRight">ctrl</span>
+            </div>
+          </div>
+          <div class="deck__shadow"></div>
+        </div>
+        <div class="hero__edge"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 loss: what silence cost -->
+  <section class="loss" data-sc-act="pin" data-sc-span="2.4" aria-labelledby="loss-title">
+    <div class="loss__stage" data-sc-stage>
+      <div class="loss__board" aria-hidden="true">
+        <div class="deck deck--muted">
+          <div class="deck__row">
+            <span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="key">F</span><span class="key">G</span><span class="key">H</span><span class="key">J</span><span class="key">K</span><span class="key">L</span>
+          </div>
+          <div class="deck__row">
+            <span class="key">Z</span><span class="key">X</span><span class="key">C</span><span class="key">V</span><span class="key">B</span><span class="key">N</span><span class="key">M</span>
+          </div>
+          <div class="deck__row">
+            <span class="key key--space">space</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="loss__copy">
+        <h2 class="visually-hidden" id="loss-title">What silence cost</h2>
+        <p class="lede" data-sc-cue="0 0.32 0">You used to hear a key land.</p>
+        <p class="lede" data-sc-cue="0.26 0.6">Blue for the space bar, brown for the rest. A sentence, audible from the next room.</p>
+        <p class="lede" data-sc-cue="0.54 0.86">Then keyboards got quiet, and the feedback went with them.</p>
+        <p class="lede lede--last" data-sc-cue="0.82 1">You are typing blind.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 clarity: the quiet ledger -->
+  <section class="specs" data-sc-act="flow" aria-labelledby="specs-title">
+    <div class="wrap specs__grid">
+      <div class="specs__prose" data-sc-in data-sc-stagger="60">
+        <h2 class="display display--md" id="specs-title">One process. Every keystroke.</h2>
+        <p class="body">A low-level keyboard hook and a small audio engine live in the same tray process. A keypress never waits for a window to repaint, so the sound follows the click instead of catching up to it.</p>
+        <p class="body">Press and release are separate samples, so a held key still sounds like a key. The buffer target is tunable from 4 to 40 ms, and output runs past unity to 200 percent for quiet laptops.</p>
+      </div>
+
+      <div class="specs__side">
+        <dl class="ledger">
+          <div class="ledger__row"><dt>Hook</dt><dd>WH_KEYBOARD_LL, per user, no admin</dd></div>
+          <div class="ledger__row"><dt>Buffer</dt><dd>4 to 40 ms target</dd></div>
+          <div class="ledger__row"><dt>Output</dt><dd>0 to 200 percent</dd></div>
+          <div class="ledger__row"><dt>Release</dt><dd>separate sample, real recording only</dd></div>
+          <div class="ledger__row"><dt>Drivers</dt><dd>none</dd></div>
+          <div class="ledger__row"><dt>Install</dt><dd>one exe, no installer</dd></div>
+          <div class="ledger__row"><dt>Licence</dt><dd>MIT</dd></div>
+        </dl>
+
+        <div class="tally">
+          <p class="tally__item"><span class="tally__n" data-sc-count="0 15">15</span> switch packs</p>
+          <p class="tally__item"><span class="tally__n" data-sc-count="0 29">29</span> samples inside the exe</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 delight: the peak, where the visitor's keyboard is the input -->
+  <section class="peak" data-sc-act="pin" data-sc-span="3.6" aria-labelledby="peak-title">
+    <div class="peak__stage" data-sc-stage>
+      <div class="peak__lamp" aria-hidden="true"></div>
+
+      <div class="peak__deck">
+        <div class="deckwrap" aria-hidden="true">
+          <div class="deck deck--live" data-deck>
+            <div class="deck__row">
+              <span class="key key--fn" data-key="Escape">esc</span>
+              <span class="key" data-key="Digit1">1</span><span class="key" data-key="Digit2">2</span><span class="key" data-key="Digit3">3</span><span class="key" data-key="Digit4">4</span><span class="key" data-key="Digit5">5</span><span class="key" data-key="Digit6">6</span><span class="key" data-key="Digit7">7</span><span class="key" data-key="Digit8">8</span><span class="key" data-key="Digit9">9</span><span class="key" data-key="Digit0">0</span><span class="key" data-key="Minus">-</span><span class="key" data-key="Equal">=</span>
+              <span class="key key--w2 key--fn" data-key="Backspace">back</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w15 key--fn" data-key="Tab">tab</span>
+              <span class="key" data-key="KeyQ">Q</span><span class="key" data-key="KeyW">W</span><span class="key" data-key="KeyE">E</span><span class="key" data-key="KeyR">R</span><span class="key" data-key="KeyT">T</span><span class="key" data-key="KeyY">Y</span><span class="key" data-key="KeyU">U</span><span class="key" data-key="KeyI">I</span><span class="key" data-key="KeyO">O</span><span class="key" data-key="KeyP">P</span><span class="key" data-key="BracketLeft">[</span><span class="key" data-key="BracketRight">]</span><span class="key" data-key="Backslash">\</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w18 key--fn" data-key="CapsLock">caps</span>
+              <span class="key" data-key="KeyA">A</span><span class="key" data-key="KeyS">S</span><span class="key" data-key="KeyD">D</span><span class="key" data-key="KeyF">F</span><span class="key" data-key="KeyG">G</span><span class="key" data-key="KeyH">H</span><span class="key" data-key="KeyJ">J</span><span class="key" data-key="KeyK">K</span><span class="key" data-key="KeyL">L</span><span class="key" data-key="Semicolon">;</span><span class="key" data-key="Quote">'</span>
+              <span class="key key--w22 key--fn" data-key="Enter">enter</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w25 key--fn" data-key="ShiftLeft">shift</span>
+              <span class="key" data-key="KeyZ">Z</span><span class="key" data-key="KeyX">X</span><span class="key" data-key="KeyC">C</span><span class="key" data-key="KeyV">V</span><span class="key" data-key="KeyB">B</span><span class="key" data-key="KeyN">N</span><span class="key" data-key="KeyM">M</span><span class="key" data-key="Comma">,</span><span class="key" data-key="Period">.</span><span class="key" data-key="Slash">/</span>
+              <span class="key key--w25 key--fn" data-key="ShiftRight">shift</span>
+            </div>
+            <div class="deck__row">
+              <span class="key key--w15 key--fn" data-key="ControlLeft">ctrl</span>
+              <span class="key key--w15 key--fn" data-key="AltLeft">alt</span>
+              <span class="key key--space" data-key="Space">space</span>
+              <span class="key key--w15 key--fn" data-key="AltRight">alt</span>
+              <span class="key key--w15 key--fn" data-key="ControlRight">ctrl</span>
+            </div>
+          </div>
+          <div class="deck__shadow"></div>
+        </div>
+
+        <ol class="ribbon" data-ribbon aria-label="Recent keystrokes">
+          <li class="ribbon__empty" data-ribbon-empty>No keystrokes yet</li>
+        </ol>
+      </div>
+
+      <div class="peak__panel">
+        <p class="peak__eyebrow" data-sc-cue="0.04 0.98 0.42 0.42">Live input</p>
+
+        <h2 class="display display--md peak__title" id="peak-title">Press a key.</h2>
+
+        <p class="peak__status" aria-live="polite">
+          <span data-status-main>Waiting for input</span>
+          <span class="peak__hint" data-status-hint>Nothing yet. Try the space bar.</span>
+        </p>
+
+        <div class="controls">
+          <label class="field">
+            <span class="field__k">Pack</span>
+            <select class="field__input" data-pack-select aria-label="Active switch pack">
+              <option value="cherry-mx-blue">Cherry MX Blue</option>
+              <option value="cherry-mx-brown">Cherry MX Brown</option>
+              <option value="kailh-box-jade">Kailh Box Jade</option>
+              <option value="holy-panda">Holy Panda</option>
+              <option value="gateron-red">Gateron Red</option>
+              <option value="topre-45g">Topre 45g</option>
+              <option value="alpine-winter">Alpine Winter</option>
+              <option value="mx-speed-silver">MX Speed Silver</option>
+              <option value="buckling-spring">Buckling Spring</option>
+              <option value="novelkeys-cream">Novelkeys Cream</option>
+              <option value="keyboard-press">SoundFX Keyboard Press</option>
+              <option value="keypunch">Mintty Keypunch</option>
+              <option value="keytyping">Mintty Keytyping</option>
+              <option value="keytyping-bright">Keytyping Bright</option>
+              <option value="keytyping-deep">Keytyping Deep</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field__k">Volume <output class="field__out" data-bind="vol">85</output>%</span>
+            <input class="field__range" type="range" min="0" max="200" step="5" value="85" data-vol-input aria-label="Volume, 0 to 200 percent">
+          </label>
+
+          <div class="switches">
+            <label class="check"><input type="checkbox" checked data-keyup> Key-up sample</label>
+            <label class="check"><input type="checkbox" checked data-dedupe> Filter auto-repeat</label>
+          </div>
+
+          <button class="btn" type="button" data-play>Play a sample</button>
+        </div>
+
+        <p class="peak__foot">Keystrokes play the pack above, using the app's own volume, key-up and auto-repeat settings. Nothing leaves this page.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 appetite: the pack rail -->
+  <section class="packs" data-sc-act="pan" data-sc-span="3.8" aria-labelledby="packs-title">
+    <div class="packs__stage" data-sc-stage>
+      <div class="rail" data-sc-pan="0.06">
+        <div class="rail__lead">
+          <h2 class="display display--md" id="packs-title">Fifteen packs, all inside the exe.</h2>
+          <p class="body">Click a card to make it the active pack, then press any key. Every card below is the real sample set.</p>
+        </div>
+
+        <button class="pack" type="button" data-pack="cherry-mx-blue">
+          <span class="pack__name">Cherry MX Blue</span>
+          <span class="pack__kind">Clicky</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <button class="pack" type="button" data-pack="cherry-mx-brown">
+          <span class="pack__name">Cherry MX Brown</span>
+          <span class="pack__kind">Tactile</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <button class="pack" type="button" data-pack="kailh-box-jade">
+          <span class="pack__name">Kailh Box Jade</span>
+          <span class="pack__kind">Clicky</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <button class="pack" type="button" data-pack="holy-panda">
+          <span class="pack__name">Holy Panda</span>
+          <span class="pack__kind">Tactile</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <button class="pack" type="button" data-pack="gateron-red">
+          <span class="pack__name">Gateron Red</span>
+          <span class="pack__kind">Linear</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <button class="pack" type="button" data-pack="topre-45g">
+          <span class="pack__name">Topre 45g</span>
+          <span class="pack__kind">Dome</span>
+          <span class="pack__fact">press + release, 2 samples</span>
+          <span class="pack__go">Use</span>
+        </button>
+
+        <div class="rail__end">
+          <p class="rail__endk">Also inside</p>
+          <p>Alpine Winter, MX Speed Silver, Buckling Spring, Novelkeys Cream, Mintty Keypunch, Keytyping, Keytyping Bright, Keytyping Deep and the SoundFX keyboard press pack.</p>
+          <p class="rail__endk">More in the store</p>
+          <p>Point the app at any manifest.json URL and it installs community packs as zips. Keypunch is press only, because that recording is a single keystroke and the app does not fake a release.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 resolve: a real input -->
+  <section class="close" data-sc-act="pin" data-sc-span="1.3" aria-labelledby="close-title">
+    <div class="close__stage" data-sc-stage>
+      <div class="close__inner">
+        <h2 class="display display--lg" id="close-title" data-sc-cue="0.04">Install it in one line.</h2>
+
+        <div class="cmd" data-sc-cue="0.18">
+          <textarea class="cmd__field" rows="4" spellcheck="false" aria-label="PowerShell install command" data-cmd>$d="$env:LOCALAPPDATA\Programs\mechanical-click"; New-Item -ItemType Directory -Force -Path $d | Out-Null; Invoke-WebRequest "https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe" -OutFile "$d\mechanical-click.exe"; Unblock-File "$d\mechanical-click.exe"; Start-Process "$d\mechanical-click.exe" -ArgumentList "--background"</textarea>
+          <button class="cmd__copy" type="button" data-copy>Copy</button>
+        </div>
+
+        <p class="close__note" data-sc-cue="0.34">Paste it into PowerShell 5.1 or 7. It downloads the latest release, unblocks it, installs to <code>%LOCALAPPDATA%\Programs\mechanical-click</code> and starts in the tray. No admin rights at any point.</p>
+
+        <p class="close__row" data-sc-cue="0.46">
+          <a class="cta" href="https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe">Download</a>
+          <span class="close__alt">or run the exe straight from the release page</span>
+        </p>
+
+        <footer class="foot" data-sc-cue="0.58">
+          <p>Mechanical Click is MIT licensed, built in Rust, and runs on Windows 10 and 11. Settings and installed packs live in <code>%APPDATA%\mechanical-click</code> and survive upgrades.</p>
+          <p>The build is not code signed, so SmartScreen may warn on the first run. The one-liner above calls Unblock-File, which clears that warning. <a href="https://github.com/its-jani/mechanical-click">Source on GitHub</a>.</p>
+        </footer>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script src="engine/scrollcraft.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
