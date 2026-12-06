@@ -132,7 +132,7 @@ pub enum SampleSource {
 
 /// Largest sample file the engine will read into memory. Anything bigger is
 /// either a mistake or hostile, and `decode` only ever keeps ~2 s of it.
-const MAX_SAMPLE_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SAMPLE_BYTES: u64 = 64 * 1024 * 1024;
 
 impl SampleSource {
     /// Identity used for the decoded-sample cache. Embedded samples are keyed by

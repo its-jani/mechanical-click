@@ -89,14 +89,14 @@ impl App {
     pub(super) fn view_library(&mut self, ui: &mut Ui, act: &mut Option<Action>) {
         let pal = self.pal;
         page_header(ui, &pal, "Library", Nav::Library.subtitle(), |ui| {
-            if widgets::button(ui, &pal, "Import sample", ButtonKind::Primary).clicked() {
+            if widgets::button(ui, &pal, "Import Audio (.wav / .ogg)", ButtonKind::Primary)
+                .on_hover_text("Pick a local .wav or .ogg file to copy into your library")
+                .clicked()
+            {
                 *act = Some(Action::Import);
             }
             if widgets::button(ui, &pal, "Rescan", ButtonKind::Ghost).clicked() {
                 *act = Some(Action::Rescan);
-            }
-            if widgets::button(ui, &pal, "Open folder", ButtonKind::Ghost).clicked() {
-                *act = Some(Action::OpenFolder);
             }
         });
 

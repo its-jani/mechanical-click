@@ -39,6 +39,33 @@ pub fn decode(bytes: &[u8], ext: &str) -> Result<SoundBuffer, String> {
     Ok(finish(frames, rate))
 }
 
+/// Reads a user-picked sample from disk for import, enforcing the library's
+/// 64 MB ceiling and decoding it once so an invalid file is rejected before it
+/// is copied. Returns the bytes and the normalised extension.
+pub fn read_import(path: &std::path::Path) -> Result<(Vec<u8>, String), String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext != "wav" && ext != "ogg" {
+        return Err("only .wav and .ogg samples can be imported".into());
+    }
+    let len = std::fs::metadata(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+        .len();
+    if len > crate::config::MAX_SAMPLE_BYTES {
+        return Err(format!(
+            "sample is too large ({} MB); the limit is 64 MB",
+            len / (1024 * 1024)
+        ));
+    }
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    decode(&bytes, &ext)?;
+    Ok((bytes, ext))
+}
+
 fn decode_wav(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
     let mut reader =
         hound::WavReader::new(Cursor::new(bytes)).map_err(|e| format!("invalid wav: {e}"))?;
@@ -264,5 +291,23 @@ mod tests {
     fn rejects_non_audio() {
         assert!(decode(b"not a wav file at all, but long enough", "wav").is_err());
         assert!(decode(b"tiny", "wav").is_err());
+    }
+
+    #[test]
+    fn import_accepts_wav_and_rejects_other_files() {
+        let dir = std::env::temp_dir();
+        let good = dir.join(format!("mc-import-{}.wav", std::process::id()));
+        std::fs::write(&good, wav(8_000, &vec![1_000i16; 800])).expect("write wav");
+        let (bytes, ext) = read_import(&good).expect("valid wav import");
+        assert_eq!(ext, "wav");
+        assert!(!bytes.is_empty());
+
+        let bad = dir.join(format!("mc-import-{}.txt", std::process::id()));
+        std::fs::write(&bad, b"not a sample").expect("write txt");
+        assert!(read_import(&bad).is_err());
+        assert!(read_import(&dir.join("mc-import-missing.wav")).is_err());
+
+        let _ = std::fs::remove_file(good);
+        let _ = std::fs::remove_file(bad);
     }
 }

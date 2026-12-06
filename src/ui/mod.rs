@@ -423,34 +423,29 @@ impl App {
             .collect();
     }
 
-    fn import_files(&mut self) {
-        let Some(files) = rfd::FileDialog::new()
-            .set_title("Add switch samples")
-            .add_filter("Audio", &["wav", "ogg"])
+    /// Opens the native picker, validates, copies into the library and returns
+    /// the new profile id + display name. The caller rescans and selects it.
+    fn import_files(&mut self) -> Option<(String, String)> {
+        let files = rfd::FileDialog::new()
+            .set_title("Import audio")
+            .add_filter("Audio (.wav / .ogg)", &["wav", "ogg"])
             .set_directory(config::sounds_dir())
-            .pick_files()
-        else {
-            return;
-        };
+            .pick_files()?;
         let mut chosen = files.into_iter();
-        let Some(press_path) = chosen.next() else {
-            return;
-        };
+        let press_path = chosen.next()?;
         let release_path = chosen.next();
 
-        let read = |path: &std::path::Path| std::fs::read(path).map_err(|e| e.to_string());
-        let press = match read(&press_path) {
-            Ok(bytes) => bytes,
+        // Read once, enforce the same 64 MB ceiling and decode limits the
+        // engine uses, then copy the accepted bytes into the library.
+        let read = crate::audio::decode::read_import;
+
+        let (press, press_ext) = match read(&press_path) {
+            Ok(sample) => sample,
             Err(err) => {
-                self.toast("Cannot read file", Some(err), self.pal.danger);
-                return;
+                self.toast("Cannot import file", Some(err), self.pal.danger);
+                return None;
             }
         };
-        let press_ext = press_path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("wav")
-            .to_string();
 
         let stem = press_path
             .file_stem()
@@ -471,21 +466,10 @@ impl App {
         }
 
         let release: Option<(Vec<u8>, String)> = match release_path {
-            Some(path) => match std::fs::read(&path) {
-                Ok(bytes) => {
-                    let ext = path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("wav")
-                        .to_string();
-                    Some((bytes, ext))
-                }
+            Some(path) => match read(&path) {
+                Ok(sample) => Some(sample),
                 Err(err) => {
-                    self.toast(
-                        "Cannot read release file",
-                        Some(err.to_string()),
-                        self.pal.warn,
-                    );
+                    self.toast("Skipping key-up file", Some(err), self.pal.warn);
                     None
                 }
             },
@@ -504,16 +488,11 @@ impl App {
             (&press, &press_ext),
             release_ref,
         ) {
-            Ok(_) => {
-                self.refresh_library();
-                self.select_profile(&id);
-                self.toast(
-                    format!("Imported {name}"),
-                    Some("Stored in your sound library.".into()),
-                    self.pal.success,
-                );
+            Ok(_) => Some((id, name)),
+            Err(err) => {
+                self.toast("Import failed", Some(err), self.pal.danger);
+                None
             }
-            Err(err) => self.toast("Import failed", Some(err), self.pal.danger),
         }
     }
 
@@ -780,7 +759,17 @@ impl App {
                     }
                 }
             }
-            Action::Import => self.import_files(),
+            Action::Import => {
+                if let Some((id, name)) = self.import_files() {
+                    self.apply(Action::Rescan, ctx);
+                    self.select_profile(&id);
+                    self.toast(
+                        format!("Imported {name}"),
+                        Some("Validated and copied into your sound library.".into()),
+                        self.pal.success,
+                    );
+                }
+            }
             Action::Rescan => {
                 self.refresh_library();
                 let count = self.profiles.len();
