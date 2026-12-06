@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::audio::AudioCmd;
+use crate::config::Hotkey;
 
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEvent {
@@ -31,6 +32,18 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 static ALLOW_REPEAT: AtomicBool = AtomicBool::new(false);
 static RELEASE_SOUND: AtomicBool = AtomicBool::new(true);
 static CAPTURE_INJECTED: AtomicBool = AtomicBool::new(false);
+
+/// Global mute shortcut. Disabled by default until the UI pushes its config.
+static HOTKEY_ENABLED: AtomicBool = AtomicBool::new(false);
+/// Required modifier bits: 1 ctrl, 2 alt, 4 shift, 8 win.
+static HOTKEY_MODS: AtomicU32 = AtomicU32::new(0b0011);
+static HOTKEY_VK: AtomicU32 = AtomicU32::new(0x4D);
+/// Incremented on every hotkey toggle so the UI can adopt the hook's state.
+static HOTKEY_TOGGLES: AtomicU32 = AtomicU32::new(0);
+static CTRL_DOWN: AtomicBool = AtomicBool::new(false);
+static ALT_DOWN: AtomicBool = AtomicBool::new(false);
+static SHIFT_DOWN: AtomicBool = AtomicBool::new(false);
+static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// Mirrors the UI's focused state so the hook only wakes a window somebody can
 /// actually see. Set from the UI thread every pass.
@@ -78,22 +91,65 @@ fn remember_up(vk: u32) {
     }
 }
 
+/// Keeps the modifier state current for every event, injected or not, so a
+/// missed synthetic key-up can never leave Ctrl stuck down.
+fn track_modifier(vk: u32, down: bool) {
+    let slot = match vk {
+        0x11 | 0xA2 | 0xA3 => &CTRL_DOWN,
+        0x12 | 0xA4 | 0xA5 => &ALT_DOWN,
+        0x10 | 0xA0 | 0xA1 => &SHIFT_DOWN,
+        0x5B | 0x5C => &WIN_DOWN,
+        _ => return,
+    };
+    slot.store(down, Ordering::Relaxed);
+}
+
+fn active_mods() -> u32 {
+    u32::from(CTRL_DOWN.load(Ordering::Relaxed))
+        | u32::from(ALT_DOWN.load(Ordering::Relaxed)) << 1
+        | u32::from(SHIFT_DOWN.load(Ordering::Relaxed)) << 2
+        | u32::from(WIN_DOWN.load(Ordering::Relaxed)) << 3
+}
+
+/// Toggles sound on/off when the configured shortcut is pressed. The key is
+/// never swallowed: the hook still forwards it to every other application.
+fn try_hotkey(vk: u32) -> bool {
+    if !HOTKEY_ENABLED.load(Ordering::Relaxed)
+        || vk != HOTKEY_VK.load(Ordering::Relaxed)
+        || active_mods() != HOTKEY_MODS.load(Ordering::Relaxed)
+    {
+        return false;
+    }
+    let next = !ENABLED.load(Ordering::Relaxed);
+    ENABLED.store(next, Ordering::Relaxed);
+    HOTKEY_TOGGLES.fetch_add(1, Ordering::Relaxed);
+    // A shortcut is an explicit user action, so wake the UI even when the
+    // window is hidden and unfocused: the tray tooltip has to catch up.
+    if let Some(wake) = UI_WAKE.get() {
+        wake();
+    }
+    true
+}
+
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: Windows guarantees a KBDLLHOOKSTRUCT for WH_KEYBOARD_LL.
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let vk = info.vkCode;
         let injected = info.flags.contains(LLKHF_INJECTED);
+        let msg = wparam.0 as u32;
+        let down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
+        track_modifier(vk, down);
         if !injected || CAPTURE_INJECTED.load(Ordering::Relaxed) {
-            let msg = wparam.0 as u32;
             let play = ENABLED.load(Ordering::Relaxed);
             match msg {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     let fresh = remember_down(vk);
                     let repeat = !fresh;
+                    let triggered = fresh && !injected && try_hotkey(vk);
                     if !repeat || ALLOW_REPEAT.load(Ordering::Relaxed) {
                         notify_ui(KeyEvent { vk, down: true });
-                        if play && let Some(tx) = AUDIO_TX.get() {
+                        if play && !triggered && let Some(tx) = AUDIO_TX.get() {
                             // Space / Enter / Backspace get the heavier voice.
                             let heavy = matches!(vk, 0x20 | 0x0D | 0x08);
                             let _ = tx.try_send(AudioCmd::Play { heavy });
@@ -127,6 +183,25 @@ impl HookHandle {
     /// Turns sound generation on/off without tearing the hook down.
     pub fn set_enabled(&self, enabled: bool) {
         ENABLED.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Current sound state, which the global hotkey can flip from the hook thread.
+    pub fn enabled(&self) -> bool {
+        ENABLED.load(Ordering::Relaxed)
+    }
+
+    /// Installs the global mute shortcut. `None` disables interception.
+    pub fn set_hotkey(&self, enabled: bool, hotkey: Option<Hotkey>) {
+        if let Some(hotkey) = hotkey {
+            HOTKEY_VK.store(hotkey.vk, Ordering::Relaxed);
+            HOTKEY_MODS.store(hotkey.mods(), Ordering::Relaxed);
+        }
+        HOTKEY_ENABLED.store(enabled && hotkey.is_some(), Ordering::Relaxed);
+    }
+
+    /// Number of times the global shortcut has toggled the sound state.
+    pub fn hotkey_toggles(&self) -> u32 {
+        HOTKEY_TOGGLES.load(Ordering::Relaxed)
     }
 
     pub fn set_allow_repeat(&self, allow: bool) {

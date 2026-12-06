@@ -188,6 +188,10 @@ pub struct App {
     quitting: bool,
     hidden: bool,
     hide_sent: bool,
+    /// Last global-hotkey toggle count the UI adopted.
+    hotkey_seen: u32,
+    /// Last enabled state pushed into the hook, so hotkey flips are not undone.
+    enabled_sent: bool,
     icon: Option<egui::TextureHandle>,
     _instance: Option<SingleInstance>,
     last_volume: f32,
@@ -243,6 +247,10 @@ impl App {
         let (hook, hook_error) = match hook::spawn(engine.sender()) {
             Ok(handle) => {
                 handle.set_enabled(cfg.enabled);
+                handle.set_hotkey(
+                    cfg.hotkey_enabled,
+                    config::Hotkey::parse(&cfg.mute_hotkey),
+                );
                 handle.set_release_sound(cfg.key_release_sound);
                 handle.set_allow_repeat(cfg.allow_repeat);
                 handle.set_capture_injected(cfg.capture_injected);
@@ -277,6 +285,7 @@ impl App {
 
         let mut app = Self {
             url_input: cfg.manifest_url.clone(),
+            enabled_sent: cfg.enabled,
             cfg,
             pal,
             engine,
@@ -311,6 +320,7 @@ impl App {
             quitting: false,
             hidden: start_hidden,
             hide_sent: false,
+            hotkey_seen: 0,
             icon: Some(icon),
             _instance: instance,
             last_volume: 0.0,
@@ -541,6 +551,36 @@ impl App {
         }
     }
 
+    /// Adopts a mute flip performed on the hook thread. The hook already muted
+    /// the audio; this brings the config, tray tooltip and UI back in sync.
+    fn pump_hotkey(&mut self, ctx: &egui::Context) {
+        let Some(hook) = &self.hook else {
+            return;
+        };
+        let toggles = hook.hotkey_toggles();
+        if toggles == self.hotkey_seen {
+            return;
+        }
+        self.hotkey_seen = toggles;
+        self.cfg.enabled = hook.enabled();
+        self.enabled_sent = self.cfg.enabled;
+        self.touch();
+        self.toast(
+            if self.cfg.enabled {
+                "Keyboard sounds on"
+            } else {
+                "Keyboard sounds muted"
+            },
+            Some("Global mute hotkey".into()),
+            if self.cfg.enabled {
+                self.pal.success
+            } else {
+                self.pal.warn
+            },
+        );
+        ctx.request_repaint();
+    }
+
     fn pump_tray(&mut self, ctx: &egui::Context) {
         let Some(tray) = &self.tray else {
             return;
@@ -620,7 +660,14 @@ impl App {
         self.engine.set_variance(self.cfg.natural_variance);
         self.engine.set_heavy_keys(self.cfg.heavy_keys);
         if let Some(hook) = &self.hook {
-            hook.set_enabled(self.cfg.enabled);
+            if self.cfg.enabled != self.enabled_sent {
+                hook.set_enabled(self.cfg.enabled);
+                self.enabled_sent = self.cfg.enabled;
+            }
+            hook.set_hotkey(
+                self.cfg.hotkey_enabled,
+                config::Hotkey::parse(&self.cfg.mute_hotkey),
+            );
             hook.set_release_sound(self.cfg.key_release_sound);
             hook.set_allow_repeat(self.cfg.allow_repeat);
             hook.set_capture_injected(self.cfg.capture_injected);
@@ -1068,6 +1115,7 @@ impl eframe::App for App {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         self.perf.tick();
         self.pump_hook(ctx);
+        self.pump_hotkey(ctx);
         self.pump_tray(ctx);
         self.pump_store(ctx);
         self.sync_runtime(ctx, focused);

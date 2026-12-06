@@ -197,6 +197,51 @@ impl App {
             );
         });
 
+        // -- Global hotkey --------------------------------------------------
+        ui.add_space(16.0);
+        section(ui, &pal, "Global hotkey");
+        widgets::mount_card(ui, &pal, 132.0, |ui| {
+            widgets::setting_row(
+                ui,
+                &pal,
+                "Mute hotkey",
+                "Toggle keyboard sounds from any app. The keys still reach the foreground app.",
+                |ui| {
+                    if widgets::toggle(ui, &pal, &mut self.cfg.hotkey_enabled).changed() {
+                        self.touch();
+                    }
+                },
+            );
+            widgets::divider(ui, &pal);
+            widgets::setting_row(
+                ui,
+                &pal,
+                "Shortcut",
+                "Choose the key combination to intercept system-wide.",
+                |ui| {
+                    ui.add_enabled_ui(self.cfg.hotkey_enabled, |ui| {
+                        egui::ComboBox::from_id_salt("mc-mute-hotkey")
+                            .selected_text(&self.cfg.mute_hotkey)
+                            .width(142.0)
+                            .show_ui(ui, |ui| {
+                                for preset in config::HOTKEYS {
+                                    if ui
+                                        .selectable_label(
+                                            self.cfg.mute_hotkey == preset,
+                                            preset,
+                                        )
+                                        .clicked()
+                                    {
+                                        self.cfg.mute_hotkey = preset.to_string();
+                                        self.touch();
+                                    }
+                                }
+                            });
+                    });
+                },
+            );
+        });
+
         // -- Windows --------------------------------------------------------
         ui.add_space(16.0);
         section(ui, &pal, "Windows");

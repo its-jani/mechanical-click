@@ -558,6 +558,84 @@ pub fn is_installed(id: &str) -> bool {
 // Config
 // ---------------------------------------------------------------------------
 
+/// A global shortcut: at least one modifier plus one key. Parsed from the
+/// human-readable label stored in the config, e.g. `"Ctrl+Alt+M"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+    pub vk: u32,
+}
+
+/// Shortcuts offered by the settings selector. Users can also hand-edit the
+/// config to any modifier + A-Z / 0-9 / F1-F24 combination.
+pub const HOTKEYS: [&str; 4] = [
+    "Ctrl+Alt+M",
+    "Ctrl+Alt+K",
+    "Ctrl+Shift+M",
+    "Ctrl+Alt+Shift+M",
+];
+
+impl Hotkey {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut hotkey = Hotkey {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            win: false,
+            vk: 0,
+        };
+        for part in text.split('+') {
+            let part = part.trim();
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => hotkey.ctrl = true,
+                "alt" => hotkey.alt = true,
+                "shift" => hotkey.shift = true,
+                "win" | "windows" | "super" => hotkey.win = true,
+                _ => {
+                    if hotkey.vk != 0 {
+                        return None;
+                    }
+                    hotkey.vk = parse_key(part)?;
+                }
+            }
+        }
+        let has_modifier = hotkey.ctrl || hotkey.alt || hotkey.shift || hotkey.win;
+        (has_modifier && hotkey.vk != 0).then_some(hotkey)
+    }
+
+    /// Bit 0 ctrl, 1 alt, 2 shift, 3 win. Matches the hook's atomics.
+    pub fn mods(self) -> u32 {
+        u32::from(self.ctrl)
+            | u32::from(self.alt) << 1
+            | u32::from(self.shift) << 2
+            | u32::from(self.win) << 3
+    }
+}
+
+fn parse_key(text: &str) -> Option<u32> {
+    let upper = text.to_ascii_uppercase();
+    let mut chars = upper.chars();
+    if let (Some(ch), None) = (chars.next(), chars.next())
+        && ch.is_ascii_alphanumeric()
+    {
+        return Some(ch as u32);
+    }
+    match upper.as_str() {
+        "SPACE" => Some(0x20),
+        "ENTER" | "RETURN" => Some(0x0D),
+        "TAB" => Some(0x09),
+        "ESC" | "ESCAPE" => Some(0x1B),
+        _ => upper
+            .strip_prefix('F')
+            .and_then(|n| n.parse::<u32>().ok())
+            .filter(|n| (1..=24).contains(n))
+            .map(|n| 0x6F + n),
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -573,6 +651,9 @@ pub struct Config {
     pub natural_variance: bool,
     /// Deeper, slightly louder Space / Enter / Backspace.
     pub heavy_keys: bool,
+    /// Global mute shortcut. Does not consume the key from other apps.
+    pub hotkey_enabled: bool,
+    pub mute_hotkey: String,
     pub start_with_windows: bool,
     pub close_to_tray: bool,
     /// Requested output buffer in milliseconds (4 ..= 40).
@@ -594,6 +675,8 @@ impl Default for Config {
             capture_injected: false,
             natural_variance: true,
             heavy_keys: true,
+            hotkey_enabled: true,
+            mute_hotkey: "Ctrl+Alt+M".into(),
             start_with_windows: false,
             close_to_tray: true,
             latency_ms: 8,
@@ -612,11 +695,41 @@ impl Config {
             .unwrap_or_default();
         cfg.volume = cfg.volume.clamp(0.0, 2.0);
         cfg.latency_ms = cfg.latency_ms.clamp(4, 40);
+        if Hotkey::parse(&cfg.mute_hotkey).is_none() {
+            cfg.mute_hotkey = "Ctrl+Alt+M".into();
+        }
         cfg
     }
 
     pub fn save(&self) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         write_atomic(&config_path(), &json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hotkey_presets_all_parse() {
+        for preset in HOTKEYS {
+            let hotkey = Hotkey::parse(preset).unwrap_or_else(|| panic!("{preset}"));
+            assert!(hotkey.mods() != 0);
+            assert!(hotkey.vk != 0);
+        }
+        let hotkey = Hotkey::parse("Ctrl+Alt+M").unwrap();
+        assert_eq!(hotkey.mods(), 0b0011);
+        assert_eq!(hotkey.vk, 'M' as u32);
+    }
+
+    #[test]
+    fn hotkey_rejects_modifier_only_and_duplicate_keys() {
+        assert!(Hotkey::parse("Ctrl+Alt").is_none());
+        assert!(Hotkey::parse("M").is_none(), "a bare key would hijack typing");
+        assert!(Hotkey::parse("Ctrl+M+N").is_none());
+        assert!(Hotkey::parse("Ctrl+F25").is_none());
+        let f9 = Hotkey::parse("Ctrl+F9").unwrap();
+        assert_eq!(f9.vk, 0x78);
     }
 }
