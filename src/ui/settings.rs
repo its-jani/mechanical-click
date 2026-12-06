@@ -123,7 +123,7 @@ impl App {
         // -- Behaviour ------------------------------------------------------
         ui.add_space(16.0);
         section(ui, &pal, "Behaviour");
-        widgets::mount_card(ui, &pal, 232.0, |ui| {
+        widgets::mount_card(ui, &pal, 320.0, |ui| {
             widgets::setting_row(
                 ui,
                 &pal,
@@ -167,6 +167,30 @@ impl App {
                 "Also play for injected input from macro tools and remote desktop.",
                 |ui| {
                     if widgets::toggle(ui, &pal, &mut self.cfg.capture_injected).changed() {
+                        self.touch();
+                    }
+                },
+            );
+            widgets::divider(ui, &pal);
+            widgets::setting_row(
+                ui,
+                &pal,
+                "Natural pitch / volume variance",
+                "Every keypress gets a tiny pitch and volume shift, so repeats never sound cloned.",
+                |ui| {
+                    if widgets::toggle(ui, &pal, &mut self.cfg.natural_variance).changed() {
+                        self.touch();
+                    }
+                },
+            );
+            widgets::divider(ui, &pal);
+            widgets::setting_row(
+                ui,
+                &pal,
+                "Heavier Spacebar & Enter",
+                "Space, Enter and Backspace get a deeper, slightly louder bottom-out.",
+                |ui| {
+                    if widgets::toggle(ui, &pal, &mut self.cfg.heavy_keys).changed() {
                         self.touch();
                     }
                 },

@@ -208,6 +208,8 @@ impl App {
 
         let mut engine = AudioEngine::new(cfg.latency_ms);
         engine.set_gain(cfg.volume);
+        engine.set_variance(cfg.natural_variance);
+        engine.set_heavy_keys(cfg.heavy_keys);
 
         let mut profiles = config::builtin_profiles();
         profiles.extend(config::scan_library());
@@ -615,6 +617,8 @@ impl App {
             self.last_volume = self.cfg.volume;
             self.touch();
         }
+        self.engine.set_variance(self.cfg.natural_variance);
+        self.engine.set_heavy_keys(self.cfg.heavy_keys);
         if let Some(hook) = &self.hook {
             hook.set_enabled(self.cfg.enabled);
             hook.set_release_sound(self.cfg.key_release_sound);

@@ -569,6 +569,10 @@ pub struct Config {
     pub key_release_sound: bool,
     pub allow_repeat: bool,
     pub capture_injected: bool,
+    /// Subtle per-keystroke pitch / volume variation.
+    pub natural_variance: bool,
+    /// Deeper, slightly louder Space / Enter / Backspace.
+    pub heavy_keys: bool,
     pub start_with_windows: bool,
     pub close_to_tray: bool,
     /// Requested output buffer in milliseconds (4 ..= 40).
@@ -588,6 +592,8 @@ impl Default for Config {
             key_release_sound: true,
             allow_repeat: false,
             capture_injected: false,
+            natural_variance: true,
+            heavy_keys: true,
             start_with_windows: false,
             close_to_tray: true,
             latency_ms: 8,

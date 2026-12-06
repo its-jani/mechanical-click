@@ -2,7 +2,7 @@
 //! channel and a small fixed voice pool. The callback never allocates.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -16,9 +16,19 @@ const MAX_VOICES: usize = 24;
 const CHANNEL_CAPACITY: usize = 128;
 const CACHE_LIMIT: usize = 96;
 
+/// Pitch and gain variation applied to each keystroke. Kept as small helpers
+/// instead of constants inline so the ranges are unit-tested.
+const PITCH_MIN: f32 = 0.982;
+const PITCH_SPAN: f32 = 0.036;
+const GAIN_MIN: f32 = 0.94;
+const GAIN_SPAN: f32 = 0.12;
+const HEAVY_PITCH: f32 = 0.88;
+const HEAVY_GAIN: f32 = 1.08;
+
 pub enum AudioCmd {
-    /// Key press with the active profile.
-    Play,
+    /// Key press with the active profile. `heavy` is set for the larger
+    /// stabilizer keys (Space, Enter, Backspace).
+    Play { heavy: bool },
     /// Key release with the active profile (only sent when enabled).
     Release,
     /// One-off playback of an arbitrary buffer (store / library preview).
@@ -27,12 +37,52 @@ pub enum AudioCmd {
     SetRelease(Option<Arc<SoundBuffer>>),
 }
 
+/// Tiny xorshift64: no allocation, no OS call, different sequence every run.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
+    /// Uniform in `[0, 1)`.
+    fn unit(&mut self) -> f32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        (x >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// Playback speed and amplitude multipliers for one voice.
+fn factors(rng: &mut Rng, variance: bool, heavy: bool) -> (f32, f32) {
+    let (mut pitch, mut gain) = if variance {
+        (
+            PITCH_MIN + rng.unit() * PITCH_SPAN,
+            GAIN_MIN + rng.unit() * GAIN_SPAN,
+        )
+    } else {
+        (1.0, 1.0)
+    };
+    if heavy {
+        pitch *= HEAVY_PITCH;
+        gain *= HEAVY_GAIN;
+    }
+    (pitch, gain)
+}
+
 struct Voice {
     buffer: Arc<SoundBuffer>,
     /// Position in source frames (fractional).
     pos: f64,
     /// Source frames consumed per output frame.
     step: f64,
+    /// Per-keystroke amplitude, already includes the micro-variance.
+    gain: f32,
+    /// Fixed playback speed ratio, remembered so `configure` can rebuild `step`.
+    pitch: f64,
 }
 
 pub struct Mixer {
@@ -42,12 +92,20 @@ pub struct Mixer {
     voices: [Option<Voice>; MAX_VOICES],
     next: usize,
     gain: Arc<AtomicU32>,
+    variance: Arc<AtomicBool>,
+    heavy_keys: Arc<AtomicBool>,
+    rng: Rng,
     rate: u32,
     channels: usize,
 }
 
 impl Mixer {
-    fn new(rx: Receiver<AudioCmd>, gain: Arc<AtomicU32>) -> Self {
+    fn new(
+        rx: Receiver<AudioCmd>,
+        gain: Arc<AtomicU32>,
+        variance: Arc<AtomicBool>,
+        heavy_keys: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             rx,
             press: None,
@@ -55,6 +113,9 @@ impl Mixer {
             voices: std::array::from_fn(|_| None),
             next: 0,
             gain,
+            variance,
+            heavy_keys,
+            rng: Rng::new(0x0DDB_1A5E_5BAD_5EED),
             rate: 48_000,
             channels: 2,
         }
@@ -64,16 +125,23 @@ impl Mixer {
         self.rate = rate.max(8_000);
         self.channels = channels.max(1) as usize;
         for voice in self.voices.iter_mut().flatten() {
-            voice.step = voice.buffer.rate as f64 / self.rate as f64;
+            voice.step = voice.buffer.rate as f64 / self.rate as f64 * voice.pitch;
         }
     }
 
-    fn start(&mut self, buffer: Arc<SoundBuffer>) {
-        let step = buffer.rate as f64 / self.rate as f64;
+    fn start(&mut self, buffer: Arc<SoundBuffer>, heavy: bool) {
+        let (pitch, gain) = factors(
+            &mut self.rng,
+            self.variance.load(Ordering::Relaxed),
+            heavy && self.heavy_keys.load(Ordering::Relaxed),
+        );
+        let step = buffer.rate as f64 / self.rate as f64 * pitch as f64;
         let voice = Voice {
             buffer,
             pos: 0.0,
             step,
+            gain,
+            pitch: pitch as f64,
         };
         // Round-robin voice stealing: with a handful of concurrent keys the
         // oldest slot is always either free or long finished.
@@ -83,17 +151,17 @@ impl Mixer {
 
     fn apply(&mut self, cmd: AudioCmd) {
         match cmd {
-            AudioCmd::Play => {
+            AudioCmd::Play { heavy } => {
                 if let Some(buf) = self.press.clone() {
-                    self.start(buf);
+                    self.start(buf, heavy);
                 }
             }
             AudioCmd::Release => {
                 if let Some(buf) = self.release.clone() {
-                    self.start(buf);
+                    self.start(buf, false);
                 }
             }
-            AudioCmd::Preview(buf) => self.start(buf),
+            AudioCmd::Preview(buf) => self.start(buf, false),
             AudioCmd::SetPress(buf) => self.press = Some(buf),
             AudioCmd::SetRelease(buf) => self.release = buf,
         }
@@ -125,6 +193,7 @@ impl Mixer {
                 }
                 let frac = (pos - i as f64) as f32;
                 let sample = data[i] + (data[i + 1] - data[i]) * frac;
+                let sample = sample * voice.gain;
                 let base = f * channels;
                 for c in 0..channels {
                     out[base + c] += sample;
@@ -197,6 +266,8 @@ pub struct AudioEngine {
     tx: Sender<AudioCmd>,
     mixer: Arc<Mutex<Mixer>>,
     gain: Arc<AtomicU32>,
+    variance: Arc<AtomicBool>,
+    heavy_keys: Arc<AtomicBool>,
     stream: Option<Stream>,
     pub status: EngineStatus,
     cache: HashMap<String, Arc<SoundBuffer>>,
@@ -208,11 +279,20 @@ impl AudioEngine {
     pub fn new(latency_ms: u32) -> Self {
         let (tx, rx) = bounded(CHANNEL_CAPACITY);
         let gain = Arc::new(AtomicU32::new(1.0f32.to_bits()));
-        let mixer = Arc::new(Mutex::new(Mixer::new(rx, gain.clone())));
+        let variance = Arc::new(AtomicBool::new(true));
+        let heavy_keys = Arc::new(AtomicBool::new(true));
+        let mixer = Arc::new(Mutex::new(Mixer::new(
+            rx,
+            gain.clone(),
+            variance.clone(),
+            heavy_keys.clone(),
+        )));
         let mut engine = Self {
             tx,
             mixer,
             gain,
+            variance,
+            heavy_keys,
             stream: None,
             status: EngineStatus::empty(),
             cache: HashMap::new(),
@@ -252,6 +332,14 @@ impl AudioEngine {
     pub fn set_gain(&self, gain: f32) {
         self.gain
             .store(gain.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set_variance(&self, natural: bool) {
+        self.variance.store(natural, Ordering::Relaxed);
+    }
+
+    pub fn set_heavy_keys(&self, heavy: bool) {
+        self.heavy_keys.store(heavy, Ordering::Relaxed);
     }
 
     pub fn load(&mut self, source: &SampleSource) -> Result<Arc<SoundBuffer>, String> {
@@ -456,4 +544,31 @@ where
         error_cb,
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variance_stays_inside_the_advertised_budget() {
+        let mut rng = Rng::new(7);
+        for _ in 0..10_000 {
+            let (pitch, gain) = factors(&mut rng, true, false);
+            assert!((0.982..=1.018).contains(&pitch), "pitch {pitch}");
+            assert!((0.94..=1.06).contains(&gain), "gain {gain}");
+        }
+    }
+
+    #[test]
+    fn variance_off_is_bit_exact_and_heavy_always_applies() {
+        let mut rng = Rng::new(11);
+        assert_eq!(factors(&mut rng, false, false), (1.0, 1.0));
+        let (pitch, gain) = factors(&mut rng, false, true);
+        assert!((pitch - HEAVY_PITCH).abs() < 1e-6);
+        assert!((gain - HEAVY_GAIN).abs() < 1e-6);
+        let (pitch, gain) = factors(&mut rng, true, true);
+        assert!((0.864..=0.896).contains(&pitch), "heavy pitch {pitch}");
+        assert!((1.015..=1.145).contains(&gain), "heavy gain {gain}");
+    }
 }

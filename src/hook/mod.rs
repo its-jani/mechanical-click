@@ -94,7 +94,9 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                     if !repeat || ALLOW_REPEAT.load(Ordering::Relaxed) {
                         notify_ui(KeyEvent { vk, down: true });
                         if play && let Some(tx) = AUDIO_TX.get() {
-                            let _ = tx.try_send(AudioCmd::Play);
+                            // Space / Enter / Backspace get the heavier voice.
+                            let heavy = matches!(vk, 0x20 | 0x0D | 0x08);
+                            let _ = tx.try_send(AudioCmd::Play { heavy });
                         }
                     }
                 }
