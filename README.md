@@ -1,5 +1,7 @@
 # Mechanical Click:
 
+[![CI](https://github.com/its-jani/mechanical-click/actions/workflows/ci.yml/badge.svg)](https://github.com/its-jani/mechanical-click/actions/workflows/ci.yml)
+
 **Global mechanical keyboard sounds for Windows.**
 
 Mechanical Click is a tiny, tray-based utility that plays realistic mechanical
@@ -19,6 +21,13 @@ everywhere — browser, terminal, IDE, games.
   release in every application, including elevated ones.
 - **Near-zero latency** — the audio callback never allocates; key events travel
   over bounded channels to a fixed voice pool, so sound follows the click.
+- **Natural keystrokes** — every press gets a subtle pitch and volume variance,
+  so fast repeats never sound like the same sample cloned. Spacebar, Enter and
+  Backspace get a deeper, slightly louder bottom-out. Both effects are toggleable
+  in Settings.
+- **Global mute hotkey** — `Ctrl+Alt+M` toggles sounds from any application. It
+  is configurable in Settings and never swallows the keys from the foreground
+  app; the tray tooltip follows the state.
 - **Switch library** — Cherry MX Blue/Brown, Gateron Red, Holy Panda, Kailh Box
   Jade, Topre 45g, Alpine Winter, MX Speed Silver, Buckling Spring, Novelkeys
   Cream, Mintty Keypunch, Mintty Keytyping Bright and Mintty Keytyping Deep.
@@ -28,6 +37,9 @@ everywhere — browser, terminal, IDE, games.
 - **Library controls** — live search, filter pills per switch family, a sort
   cycler (name, press length, family) and a press + key-up waveform on every
   row, so you can audition both halves of a switch without switching globally.
+- **Import your own samples** — the Library header opens the native file picker
+  for `.wav` / `.ogg` files. Imports are validated against the 64 MB size ceiling
+  and the engine's frame cap, then copied into your sound library and selected.
 - **Sound Store** — install bundled packs offline, or point the app at any
   `manifest.json` URL (or local folder) to download community packs as zips.
 - **Volume, latency and behaviour controls** — output level up to 200 %, an
@@ -100,6 +112,12 @@ Requires a recent stable Rust toolchain on Windows (MSVC or GNU):
 cargo build --release
 # binary: target/release/mechanical-click.exe
 ```
+
+Every push and pull request to `main` runs `cargo test` and
+`cargo clippy --all-targets -- -D warnings` on `windows-latest` in GitHub
+Actions. Pushing a `v*` tag runs the release workflow: it builds the exe, boots
+the hook/audio/tray smoke test, writes `mechanical-click.exe.sha256` and attaches
+both files to the GitHub Release.
 
 Developer notes:
 

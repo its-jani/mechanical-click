@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Smoke test (hook, audio, tray)
+        run: .\target\release\mechanical-click.exe --smoke-test
+
+      - name: SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash .\target\release\mechanical-click.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  mechanical-click.exe" | Out-File -Encoding ascii mechanical-click.exe.sha256
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/release/mechanical-click.exe
+            mechanical-click.exe.sha256
