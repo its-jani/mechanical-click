@@ -107,6 +107,10 @@ pub enum Action {
     /// Library sort pill: cycles name A-Z -> Z-A -> press length -> family.
     CycleSort,
     ClearLibraryFilters,
+    /// App mute rules: typed executable, preset toggle, row removal.
+    AddMutedApp(String),
+    ToggleMutedApp(String),
+    RemoveMutedApp(String),
     Exit,
 }
 
@@ -192,6 +196,10 @@ pub struct App {
     hotkey_seen: u32,
     /// Last enabled state pushed into the hook, so hotkey flips are not undone.
     enabled_sent: bool,
+    /// Last app mute rules pushed into the hook.
+    muted_apps_sent: Vec<String>,
+    /// Draft executable name in the Settings "App mute rules" card.
+    app_rule_input: String,
     icon: Option<egui::TextureHandle>,
     _instance: Option<SingleInstance>,
     last_volume: f32,
@@ -251,6 +259,7 @@ impl App {
                 handle.set_release_sound(cfg.key_release_sound);
                 handle.set_allow_repeat(cfg.allow_repeat);
                 handle.set_capture_injected(cfg.capture_injected);
+                handle.set_muted_apps(&cfg.muted_apps);
                 let ctx = cc.egui_ctx.clone();
                 handle.set_wake(move || ctx.request_repaint());
                 (Some(handle), None)
@@ -280,6 +289,7 @@ impl App {
             Err(err) => (None, Some(err)),
         };
 
+        let muted_apps_sent = cfg.muted_apps.clone();
         let mut app = Self {
             url_input: cfg.manifest_url.clone(),
             enabled_sent: cfg.enabled,
@@ -318,6 +328,8 @@ impl App {
             hidden: start_hidden,
             hide_sent: false,
             hotkey_seen: 0,
+            muted_apps_sent,
+            app_rule_input: String::new(),
             icon: Some(icon),
             _instance: instance,
             last_volume: 0.0,
@@ -650,6 +662,10 @@ impl App {
             hook.set_release_sound(self.cfg.key_release_sound);
             hook.set_allow_repeat(self.cfg.allow_repeat);
             hook.set_capture_injected(self.cfg.capture_injected);
+            if self.cfg.muted_apps != self.muted_apps_sent {
+                hook.set_muted_apps(&self.cfg.muted_apps);
+                self.muted_apps_sent.clone_from(&self.cfg.muted_apps);
+            }
             hook.set_focused(focused);
         }
         let want_dark = matches!(self.cfg.theme, Theme::Dark);
@@ -834,6 +850,66 @@ impl App {
             Action::ClearLibraryFilters => {
                 self.library_query.clear();
                 self.library_kind = None;
+            }
+            Action::AddMutedApp(raw) => {
+                let Some(name) = hook::normalize_app_name(&raw) else {
+                    self.toast(
+                        "Invalid executable name",
+                        Some("Try an app name such as zoom.exe.".into()),
+                        self.pal.warn,
+                    );
+                    return;
+                };
+                self.app_rule_input.clear();
+                if self
+                    .cfg
+                    .muted_apps
+                    .iter()
+                    .any(|a| hook::app_matches(a, &name))
+                {
+                    return;
+                }
+                if self.cfg.muted_apps.len() >= hook::MAX_MUTE_RULES {
+                    self.toast(
+                        "App mute rules full",
+                        Some(format!("The limit is {} apps.", hook::MAX_MUTE_RULES)),
+                        self.pal.warn,
+                    );
+                    return;
+                }
+                self.cfg.muted_apps.push(name);
+                self.touch();
+            }
+            Action::ToggleMutedApp(name) => {
+                if let Some(pos) = self
+                    .cfg
+                    .muted_apps
+                    .iter()
+                    .position(|a| hook::app_matches(a, &name))
+                {
+                    self.cfg.muted_apps.remove(pos);
+                    self.touch();
+                } else if self.cfg.muted_apps.len() >= hook::MAX_MUTE_RULES {
+                    self.toast(
+                        "App mute rules full",
+                        Some(format!("The limit is {} apps.", hook::MAX_MUTE_RULES)),
+                        self.pal.warn,
+                    );
+                } else if let Some(name) = hook::normalize_app_name(&name) {
+                    self.cfg.muted_apps.push(name);
+                    self.touch();
+                }
+            }
+            Action::RemoveMutedApp(name) => {
+                if let Some(pos) = self
+                    .cfg
+                    .muted_apps
+                    .iter()
+                    .position(|a| a == &name || hook::app_matches(a, &name))
+                {
+                    self.cfg.muted_apps.remove(pos);
+                    self.touch();
+                }
             }
             Action::Exit => {
                 self.quitting = true;

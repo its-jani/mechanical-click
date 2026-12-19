@@ -653,6 +653,9 @@ pub struct Config {
     /// Global mute shortcut. Does not consume the key from other apps.
     pub hotkey_enabled: bool,
     pub mute_hotkey: String,
+    /// Executables whose keystrokes stay silent while they own the foreground.
+    #[serde(default)]
+    pub muted_apps: Vec<String>,
     pub start_with_windows: bool,
     pub close_to_tray: bool,
     /// Requested output buffer in milliseconds (4 ..= 40).
@@ -676,6 +679,7 @@ impl Default for Config {
             heavy_keys: true,
             hotkey_enabled: true,
             mute_hotkey: "Ctrl+Alt+M".into(),
+            muted_apps: Vec::new(),
             start_with_windows: false,
             close_to_tray: true,
             latency_ms: 8,
@@ -697,6 +701,19 @@ impl Config {
         if Hotkey::parse(&cfg.mute_hotkey).is_none() {
             cfg.mute_hotkey = "Ctrl+Alt+M".into();
         }
+        let mut muted: Vec<String> = Vec::new();
+        for raw in &cfg.muted_apps {
+            let Some(name) = crate::hook::normalize_app_name(raw) else {
+                continue;
+            };
+            if !muted.contains(&name) {
+                muted.push(name);
+                if muted.len() == crate::hook::MAX_MUTE_RULES {
+                    break;
+                }
+            }
+        }
+        cfg.muted_apps = muted;
         cfg
     }
 

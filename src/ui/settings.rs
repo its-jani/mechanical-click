@@ -7,6 +7,7 @@ use super::theme::{self, Palette};
 use super::widgets::{self, ButtonKind};
 use super::{Action, App, Nav};
 use crate::config::{self, Theme};
+use crate::hook;
 use crate::platform;
 
 impl App {
@@ -239,6 +240,80 @@ impl App {
             );
         });
 
+        // -- App mute rules -------------------------------------------------
+        ui.add_space(16.0);
+        section(ui, &pal, "App mute rules");
+        let rules = self.cfg.muted_apps.clone();
+        let rules_height = (rules.len().max(1) as f32) * 32.0;
+        widgets::mount_card(ui, &pal, 170.0 + rules_height, |ui| {
+            widgets::label(
+                ui,
+                "Silence clicks while these apps are in the foreground. Your global keyboard switch stays on.",
+                theme::font(11.5),
+                pal.text_muted,
+            );
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                widgets::label(ui, "Quick add", theme::medium(11.5), pal.text);
+                ui.add_space(4.0);
+                for preset in hook::MUTE_PRESETS {
+                    let active = rules.iter().any(|rule| hook::app_matches(rule, preset));
+                    let kind = if active {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Secondary
+                    };
+                    if widgets::button(ui, &pal, preset, kind)
+                        .on_hover_text(if active {
+                            "Remove this rule"
+                        } else {
+                            "Mute clicks while this app is focused"
+                        })
+                        .clicked()
+                    {
+                        *act = Some(Action::ToggleMutedApp(preset.to_string()));
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let width = (ui.available_width() - 78.0).max(160.0);
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut self.app_rule_input)
+                        .hint_text("Add executable, e.g. obs64.exe")
+                        .desired_width(width)
+                        .font(theme::font(12.0)),
+                );
+                let submit = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if widgets::button(ui, &pal, "Add", ButtonKind::Primary).clicked() || submit {
+                    *act = Some(Action::AddMutedApp(self.app_rule_input.clone()));
+                }
+            });
+            ui.add_space(8.0);
+            widgets::divider(ui, &pal);
+            ui.add_space(2.0);
+            if rules.is_empty() {
+                widgets::label(ui, "No app rules yet.", theme::font(11.0), pal.text_faint);
+            } else {
+                for name in &rules {
+                    ui.horizontal(|ui| {
+                        widgets::active_dot(ui, &pal, true);
+                        ui.add_space(3.0);
+                        widgets::label(ui, &pretty_exe(name), theme::medium(12.0), pal.text);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if widgets::icon_button(ui, &pal, widgets::Icon::Trash, false)
+                                .on_hover_text("Remove rule")
+                                .clicked()
+                            {
+                                *act = Some(Action::RemoveMutedApp(name.clone()));
+                            }
+                        });
+                    });
+                    ui.add_space(2.0);
+                }
+            }
+        });
+
         // -- Windows --------------------------------------------------------
         ui.add_space(16.0);
         section(ui, &pal, "Windows");
@@ -382,4 +457,12 @@ impl App {
 fn section(ui: &mut Ui, pal: &Palette, title: &str) {
     widgets::section_label(ui, pal, title);
     ui.add_space(6.0);
+}
+
+fn pretty_exe(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }

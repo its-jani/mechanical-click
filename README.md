@@ -28,6 +28,9 @@ everywhere — browser, terminal, IDE, games.
 - **Global mute hotkey** — `Ctrl+Alt+M` toggles sounds from any application. It
   is configurable in Settings and never swallows the keys from the foreground
   app; the tray tooltip follows the state.
+- **Per-app mute rules** — silence sounds automatically while Zoom, Teams,
+  Discord or any executable you add is in the foreground. The global switch is
+  left untouched, so sounds return as soon as you switch back.
 - **Switch library** — Cherry MX Blue/Brown, Gateron Red, Holy Panda, Kailh Box
   Jade, Topre 45g, Alpine Winter, MX Speed Silver, Buckling Spring, Novelkeys
   Cream, Mintty Keypunch, Mintty Keytyping Bright and Mintty Keytyping Deep.
