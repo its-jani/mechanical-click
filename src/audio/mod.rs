@@ -1,4 +1,4 @@
-//! Audio: decoding (`wav`/`ogg`) and the low-latency cpal mixer.
+//! Audio: decoding (`wav`/`ogg`/`flac`/`mp3`) and the low-latency cpal mixer.
 
 pub mod decode;
 pub mod engine;

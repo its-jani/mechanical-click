@@ -425,7 +425,10 @@ impl App {
     fn import_files(&mut self) -> Option<(String, String)> {
         let files = rfd::FileDialog::new()
             .set_title("Import audio")
-            .add_filter("Audio (.wav / .ogg)", &["wav", "ogg"])
+            .add_filter(
+                "Audio (.wav / .ogg / .flac / .mp3)",
+                &["wav", "ogg", "flac", "mp3"],
+            )
             .set_directory(config::sounds_dir())
             .pick_files()?;
         let mut chosen = files.into_iter();

@@ -1,12 +1,30 @@
-//! Sample decoding: `.wav` (hound) and `.ogg` (lewton) into mono `f32` buffers,
-//! trimmed and cached in RAM so playback never touches the disk.
+//! Sample decoding: `.wav` (hound), `.ogg` (lewton) and `.flac` / `.mp3`
+//! (symphonia) into mono `f32` buffers, trimmed and cached in RAM so playback
+//! never touches the disk.
 
 use std::io::Cursor;
+
+use symphonia::core::codecs::CodecParameters;
+use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::registry::CodecRegistry;
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::meta::MetadataOptions;
 
 /// A decoded sample is never longer than this many frames, whatever the file
 /// claims. 200 k frames is ~4.5 s at 44.1 kHz - far past the tail we keep, and
 /// it stops a huge `data` chunk from being allocated in full.
 const MAX_FRAMES: usize = 200_000;
+
+/// Every extension the library accepts, shared by import, pack loading and zips.
+pub const SUPPORTED_EXTS: [&str; 4] = ["wav", "ogg", "flac", "mp3"];
+
+pub fn is_supported_ext(ext: &str) -> bool {
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    SUPPORTED_EXTS.contains(&ext.as_str())
+}
 
 /// A fully decoded, mono, disk-free sound ready for the mixer.
 pub struct SoundBuffer {
@@ -24,14 +42,27 @@ pub fn decode(bytes: &[u8], ext: &str) -> Result<SoundBuffer, String> {
     if bytes.len() < 12 {
         return Err("sample is empty".into());
     }
-    let ogg_magic = &bytes[0..4] == b"OggS";
-    let wav_magic = &bytes[0..4] == b"RIFF";
+    let wav_magic = bytes.starts_with(b"RIFF");
+    let ogg_magic = bytes.starts_with(b"OggS");
+    let flac_magic = bytes.starts_with(b"fLaC");
+    let mp3_magic = bytes.starts_with(b"ID3") || (bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0);
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     let (frames, rate) = if wav_magic {
         decode_wav(bytes)?
-    } else if ogg_magic || ext.eq_ignore_ascii_case("ogg") {
+    } else if ogg_magic {
         decode_ogg(bytes)?
+    } else if flac_magic {
+        decode_symphonia(bytes, "flac", symphonia::default::get_codecs())?
+    } else if mp3_magic {
+        decode_symphonia(bytes, "mp3", symphonia::default::get_codecs())?
+    } else if ext == "wav" {
+        decode_wav(bytes)?
+    } else if ext == "ogg" {
+        decode_ogg(bytes)?
+    } else if ext == "flac" || ext == "mp3" {
+        decode_symphonia(bytes, &ext, symphonia::default::get_codecs())?
     } else {
-        return Err("unsupported audio format (use .wav or .ogg)".into());
+        return Err("unsupported audio format (use .wav, .ogg, .flac or .mp3)".into());
     };
     if frames.is_empty() {
         return Err("sample contains no audio".into());
@@ -48,8 +79,8 @@ pub fn read_import(path: &std::path::Path) -> Result<(Vec<u8>, String), String> 
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ext != "wav" && ext != "ogg" {
-        return Err("only .wav and .ogg samples can be imported".into());
+    if !is_supported_ext(&ext) {
+        return Err("only .wav, .ogg, .flac and .mp3 samples can be imported".into());
     }
     let len = std::fs::metadata(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?
@@ -128,6 +159,81 @@ fn decode_ogg(bytes: &[u8]) -> Result<(Vec<f32>, u32), String> {
             }
             Ok(None) => break,
             Err(e) => return Err(format!("ogg decode failed: {e}")),
+        }
+    }
+    Ok((downmix(interleaved, channels), rate))
+}
+
+fn decode_symphonia(
+    bytes: &[u8],
+    ext: &str,
+    codecs: &CodecRegistry,
+) -> Result<(Vec<f32>, u32), String> {
+    let source = MediaSourceStream::new(
+        Box::new(Cursor::new(bytes)),
+        MediaSourceStreamOptions::default(),
+    );
+    let mut hint = Hint::new();
+    hint.with_extension(ext);
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            source,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|e| format!("invalid {ext}: {e}"))?;
+
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| format!("{ext} has no audio track"))?;
+    let track_id = track.id;
+    let Some(CodecParameters::Audio(params)) = &track.codec_params else {
+        return Err(format!("{ext} has no audio codec parameters"));
+    };
+    let mut channels = params
+        .channels
+        .as_ref()
+        .map(|c| c.count())
+        .unwrap_or(1)
+        .max(1);
+    let mut rate = params.sample_rate.unwrap_or(44_100).clamp(8_000, 384_000);
+    let mut decoder = codecs
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
+        .map_err(|e| format!("unsupported {ext} codec: {e}"))?;
+
+    let mut interleaved: Vec<f32> = Vec::new();
+    let mut scratch: Vec<f32> = Vec::new();
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
+            Err(SymError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+                break;
+            }
+            Err(err) => return Err(format!("{ext} decode failed: {err}")),
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        let decoded = match decoder.decode(&packet) {
+            Ok(decoded) => decoded,
+            Err(SymError::DecodeError(_)) => continue,
+            Err(err) => return Err(format!("{ext} decode failed: {err}")),
+        };
+        let spec = decoded.spec();
+        channels = spec.channels().count().max(1);
+        rate = spec.rate().clamp(8_000, 384_000);
+        let limit = MAX_FRAMES * channels;
+        if interleaved.len() >= limit {
+            break;
+        }
+        scratch.clear();
+        decoded.copy_to_vec_interleaved::<f32>(&mut scratch);
+        let take = scratch.len().min(limit - interleaved.len());
+        interleaved.extend_from_slice(&scratch[..take]);
+        if interleaved.len() >= limit {
+            break;
         }
     }
     Ok((downmix(interleaved, channels), rate))
@@ -292,21 +398,74 @@ mod tests {
         assert!(decode(b"tiny", "wav").is_err());
     }
 
-    #[test]
-    fn import_accepts_wav_and_rejects_other_files() {
-        let dir = std::env::temp_dir();
-        let good = dir.join(format!("mc-import-{}.wav", std::process::id()));
-        std::fs::write(&good, wav(8_000, &vec![1_000i16; 800])).expect("write wav");
-        let (bytes, ext) = read_import(&good).expect("valid wav import");
-        assert_eq!(ext, "wav");
-        assert!(!bytes.is_empty());
+    const FLAC_FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/pad-4s.flac");
+    const MP3_FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/tone-4s.mp3");
 
-        let bad = dir.join(format!("mc-import-{}.txt", std::process::id()));
+    #[test]
+    fn decodes_flac_and_enforces_frame_and_duration_guards() {
+        let codecs = symphonia::default::get_codecs();
+        let (frames, rate) = decode_symphonia(FLAC_FIXTURE, "flac", codecs).expect("raw flac");
+        assert_eq!(rate, 48_000);
+        assert_eq!(frames.len(), MAX_FRAMES, "flac stream bypassed MAX_FRAMES");
+
+        let buffer = decode(FLAC_FIXTURE, "flac").expect("decode flac");
+        assert_eq!(buffer.rate, 48_000);
+        assert_eq!(buffer.frames.len(), buffer.rate as usize * 2);
+        assert!(buffer.frames.iter().any(|s| s.abs() > 0.1));
+    }
+
+    #[test]
+    fn decodes_mp3_and_enforces_frame_and_duration_guards() {
+        let codecs = symphonia::default::get_codecs();
+        let (frames, rate) = decode_symphonia(MP3_FIXTURE, "mp3", codecs).expect("raw mp3");
+        assert_eq!(rate, 48_000);
+        assert_eq!(frames.len(), MAX_FRAMES, "mp3 stream bypassed MAX_FRAMES");
+
+        let buffer = decode(MP3_FIXTURE, "mp3").expect("decode mp3");
+        assert_eq!(buffer.rate, 48_000);
+        assert_eq!(buffer.frames.len(), buffer.rate as usize * 2);
+        let peak = buffer.frames.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak > 0.15, "decoded mp3 is nearly silent (peak {peak})");
+    }
+
+    #[test]
+    fn sniffs_flac_and_mp3_by_content_not_just_extension() {
+        assert!(decode(FLAC_FIXTURE, "bin").is_ok());
+        assert!(decode(MP3_FIXTURE, "bin").is_ok());
+    }
+
+    #[test]
+    fn import_accepts_all_formats_and_rejects_other_files() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let wav_path = dir.join(format!("mc-import-{pid}.wav"));
+        std::fs::write(&wav_path, wav(8_000, &vec![1_000i16; 800])).expect("write wav");
+        let flac_path = dir.join(format!("mc-import-{pid}.flac"));
+        std::fs::write(&flac_path, FLAC_FIXTURE).expect("write flac");
+        let mp3_path = dir.join(format!("mc-import-{pid}.mp3"));
+        std::fs::write(&mp3_path, MP3_FIXTURE).expect("write mp3");
+
+        for (path, expected) in [(&wav_path, "wav"), (&flac_path, "flac"), (&mp3_path, "mp3")] {
+            let (bytes, ext) = read_import(path).expect("valid import");
+            assert_eq!(ext, expected);
+            assert!(!bytes.is_empty());
+        }
+
+        let bad = dir.join(format!("mc-import-{pid}.txt"));
         std::fs::write(&bad, b"not a sample").expect("write txt");
         assert!(read_import(&bad).is_err());
         assert!(read_import(&dir.join("mc-import-missing.wav")).is_err());
 
-        let _ = std::fs::remove_file(good);
-        let _ = std::fs::remove_file(bad);
+        // The 64 MB ceiling is checked from metadata before any bytes are read.
+        let oversized = dir.join(format!("mc-import-{pid}-huge.flac"));
+        let file = std::fs::File::create(&oversized).expect("create huge flac");
+        file.set_len(crate::config::MAX_SAMPLE_BYTES + 1)
+            .expect("grow huge flac");
+        let err = read_import(&oversized).expect_err("oversized flac accepted");
+        assert!(err.contains("too large"), "unexpected error: {err}");
+
+        for path in [wav_path, flac_path, mp3_path, bad, oversized] {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }

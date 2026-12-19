@@ -38,8 +38,9 @@ everywhere — browser, terminal, IDE, games.
   cycler (name, press length, family) and a press + key-up waveform on every
   row, so you can audition both halves of a switch without switching globally.
 - **Import your own samples** — the Library header opens the native file picker
-  for `.wav` / `.ogg` files. Imports are validated against the 64 MB size ceiling
-  and the engine's frame cap, then copied into your sound library and selected.
+  for `.wav`, `.ogg`, `.flac` and `.mp3` files. Imports are validated against the
+  64 MB size ceiling and the engine's frame cap, then copied into your sound
+  library and selected.
 - **Sound Store** — install bundled packs offline, or point the app at any
   `manifest.json` URL (or local folder) to download community packs as zips.
 - **Volume, latency and behaviour controls** — output level up to 200 %, an
@@ -163,7 +164,7 @@ no network), and supports **remote packs** through a manifest:
 }
 ```
 
-Pack zips may contain any number of `.wav` / `.ogg` files; names containing
+Pack zips may contain `.wav`, `.ogg`, `.flac` or `.mp3` files; names containing
 `up` or `release` become the key-up sample. Installed packs are extracted to
 `%APPDATA%\mechanical-click\sounds\<pack>\` with a `pack.json` beside them.
 

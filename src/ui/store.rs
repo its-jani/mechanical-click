@@ -147,7 +147,7 @@ impl App {
                         Label::new(
                             RichText::new(
                                 "Host a manifest.json that lists each zip, then point the field above at it. \
-                                 Zips may contain any number of .wav / .ogg files; names containing \"up\" or \"release\" become the key-up sample.",
+                                 Zips may contain .wav, .ogg, .flac or .mp3 files; names containing \"up\" or \"release\" become the key-up sample.",
                             )
                             .font(theme::font(11.0))
                             .color(pal.text_muted),

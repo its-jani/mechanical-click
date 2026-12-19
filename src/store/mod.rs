@@ -537,7 +537,7 @@ fn extract_zip(data: &[u8], pack: &StorePack, tx: &Sender<StoreEvent>) -> Result
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        if ext != "wav" && ext != "ogg" {
+        if !crate::audio::decode::is_supported_ext(&ext) {
             continue;
         }
         if entry.size() > 24 * 1024 * 1024 {
@@ -559,7 +559,7 @@ fn extract_zip(data: &[u8], pack: &StorePack, tx: &Sender<StoreEvent>) -> Result
     }
 
     if written.is_empty() {
-        return Err("archive contains no .wav or .ogg samples".into());
+        return Err("archive contains no .wav, .ogg, .flac or .mp3 samples".into());
     }
     let press = written
         .iter()

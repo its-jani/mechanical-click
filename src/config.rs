@@ -355,10 +355,7 @@ fn audio_files(dir: &Path) -> Vec<PathBuf> {
             p.is_file()
                 && p.extension()
                     .and_then(|e| e.to_str())
-                    .map(|e| {
-                        let e = e.to_ascii_lowercase();
-                        e == "wav" || e == "ogg"
-                    })
+                    .map(crate::audio::decode::is_supported_ext)
                     .unwrap_or(false)
         })
         .collect();
@@ -524,6 +521,8 @@ pub fn write_pack_ext(
 fn clean_ext(ext: &str) -> &str {
     match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
         "ogg" => "ogg",
+        "flac" => "flac",
+        "mp3" => "mp3",
         _ => "wav",
     }
 }

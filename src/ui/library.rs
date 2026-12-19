@@ -89,8 +89,8 @@ impl App {
     pub(super) fn view_library(&mut self, ui: &mut Ui, act: &mut Option<Action>) {
         let pal = self.pal;
         page_header(ui, &pal, "Library", Nav::Library.subtitle(), |ui| {
-            if widgets::button(ui, &pal, "Import Audio (.wav / .ogg)", ButtonKind::Primary)
-                .on_hover_text("Pick a local .wav or .ogg file to copy into your library")
+            if widgets::button(ui, &pal, "Import Audio", ButtonKind::Primary)
+                .on_hover_text("Pick local .wav, .ogg, .flac or .mp3 files for your library")
                 .clicked()
             {
                 *act = Some(Action::Import);
