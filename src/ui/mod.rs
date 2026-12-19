@@ -88,6 +88,7 @@ pub enum Action {
     PreviewPack(String),
     InstallPack(String),
     Delete(String),
+    ExportPack(String),
     ConfirmDelete,
     CancelDelete,
     Import,
@@ -748,6 +749,30 @@ impl App {
                 }
             }
             Action::Delete(id) => self.confirm_delete = Some(id),
+            Action::ExportPack(id) => {
+                let Some(profile) = self.profile(&id).cloned() else {
+                    return;
+                };
+                let Some(dest) = rfd::FileDialog::new()
+                    .set_title("Share / Export Pack")
+                    .add_filter("Mechanical Click pack (.mcpack)", &["mcpack"])
+                    .add_filter("Zip archive (.zip)", &["zip"])
+                    .set_file_name(format!("{}.mcpack", profile.id))
+                    .save_file()
+                else {
+                    return;
+                };
+                match crate::store::export_pack(&profile, &dest) {
+                    Ok(()) => {
+                        let name = dest
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| dest.display().to_string());
+                        self.toast("Pack exported", Some(name), self.pal.success);
+                    }
+                    Err(err) => self.toast("Export failed", Some(err), self.pal.danger),
+                }
+            }
             Action::CancelDelete => self.confirm_delete = None,
             Action::ConfirmDelete => {
                 if let Some(id) = self.confirm_delete.take()

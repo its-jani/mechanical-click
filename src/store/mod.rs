@@ -3,14 +3,15 @@
 //! `%APPDATA%/mechanical-click/sounds/<pack>/`).
 
 use std::fs;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use zip::write::SimpleFileOptions;
 
-use crate::config::{self, SwitchKind};
+use crate::config::{self, Profile, SampleSource, SwitchKind};
 
 // ---------------------------------------------------------------------------
 // Models
@@ -587,9 +588,277 @@ fn extract_zip(data: &[u8], pack: &StorePack, tx: &Sender<StoreEvent>) -> Result
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Pack export
+// ---------------------------------------------------------------------------
+
+fn file_sample_path(source: &SampleSource) -> Result<&Path, String> {
+    match source {
+        SampleSource::File(path) => Ok(path),
+        SampleSource::Embedded(_, _) => {
+            Err("built-in samples are part of the app and cannot be exported".into())
+        }
+    }
+}
+
+fn archive_audio_name(prefix: &str, path: &Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("wav");
+    format!("{prefix}.{}", config::clean_ext(ext))
+}
+
+fn archive_error(err: impl std::fmt::Display) -> String {
+    format!("cannot write archive: {err}")
+}
+
+/// Bundles an installed user pack's audio plus a schema-conforming
+/// `manifest.json` into one `.mcpack` / `.zip` archive at `dest`.
+pub fn export_pack(profile: &Profile, dest: &Path) -> Result<(), String> {
+    if profile.builtin {
+        return Err("built-in packs cannot be exported".into());
+    }
+    let press_path = file_sample_path(&profile.press)?;
+    let release_path = profile.release.as_ref().map(file_sample_path).transpose()?;
+    let stored: config::PackMeta = profile
+        .folder
+        .as_ref()
+        .and_then(|dir| fs::read(dir.join("pack.json")).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let press_name = archive_audio_name("press", press_path);
+    let release_name = release_path.map(|path| archive_audio_name("up", path));
+    let manifest = config::PackMeta {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        kind: profile.kind.label().to_string(),
+        author: profile.author.clone(),
+        description: profile.description.clone(),
+        version: if stored.version.trim().is_empty() {
+            config::VERSION.to_string()
+        } else {
+            stored.version
+        },
+        press: press_name.clone(),
+        release: release_name.clone().unwrap_or_default(),
+    };
+    let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    let file =
+        fs::File::create(dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options =
+        || SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("manifest.json", options())
+        .map_err(archive_error)?;
+    zip.write_all(&manifest_json).map_err(archive_error)?;
+    let mut entries: Vec<(&str, &Path)> = vec![(press_name.as_str(), press_path)];
+    if let (Some(name), Some(path)) = (release_name.as_deref(), release_path) {
+        entries.push((name, path));
+    }
+    for (name, path) in entries {
+        let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        zip.start_file(name, options()).map_err(archive_error)?;
+        zip.write_all(&bytes).map_err(archive_error)?;
+    }
+    zip.finish().map_err(archive_error)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Remote/shareable pack manifests must satisfy the shipped JSON Schema.
+    #[test]
+    fn validate_remote_manifest() {
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/sound-pack-manifest.schema.json"))
+                .expect("schema is valid JSON");
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .expect("schema has a required array")
+            .iter()
+            .filter_map(|value| value.as_str())
+            .collect();
+        for field in ["press", "author", "kind", "version"] {
+            assert!(required.contains(&field), "schema must require {field}");
+        }
+        assert!(
+            !required.contains(&"release"),
+            "release must stay optional for press-only packs"
+        );
+
+        let remote = config::PackMeta {
+            id: "holy-panda".into(),
+            name: "Holy Panda".into(),
+            kind: "tactile".into(),
+            author: "Community".into(),
+            description: "Long-pole tactile bump.".into(),
+            version: "1.2.0".into(),
+            press: "press.wav".into(),
+            release: "up.wav".into(),
+        };
+        let manifest = serde_json::to_value(&remote).expect("serialize manifest");
+        schema_validate(&schema, &manifest).expect("remote manifest must satisfy schema");
+
+        // Press-only packs omit `release` entirely and still validate.
+        let press_only = config::PackMeta {
+            release: String::new(),
+            ..remote
+        };
+        let press_only = serde_json::to_value(&press_only).expect("serialize press-only");
+        assert!(
+            press_only.get("release").is_none(),
+            "empty release should be omitted"
+        );
+        schema_validate(&schema, &press_only).expect("press-only manifest must satisfy schema");
+
+        let mut bad_kind = manifest.clone();
+        bad_kind["kind"] = serde_json::Value::from("bogus");
+        assert!(schema_validate(&schema, &bad_kind).is_err());
+
+        let mut missing_press = manifest.clone();
+        missing_press
+            .as_object_mut()
+            .expect("manifest object")
+            .remove("press");
+        assert!(schema_validate(&schema, &missing_press).is_err());
+    }
+
+    #[test]
+    fn export_pack_writes_manifest_and_audio() {
+        let dir = std::env::temp_dir().join(format!("mc-export-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp folder");
+        let press = dir.join("press.wav");
+        let release = dir.join("up.ogg");
+        fs::write(&press, b"press-bytes").expect("write press");
+        fs::write(&release, b"release-bytes").expect("write release");
+        fs::write(
+            dir.join("pack.json"),
+            br#"{"id":"my-pack","name":"My Pack","kind":"Tactile","author":"Me","description":"Test.","version":"1.4.2","press":"press.wav","release":"up.ogg"}"#,
+        )
+        .expect("write pack.json");
+        let profile = Profile {
+            id: "my-pack".into(),
+            name: "My Pack".into(),
+            kind: SwitchKind::Tactile,
+            description: "Test.".into(),
+            author: "Me".into(),
+            builtin: false,
+            press: SampleSource::File(press),
+            release: Some(SampleSource::File(release)),
+            folder: Some(dir.clone()),
+        };
+        let dest = dir.join("my-pack.mcpack");
+        export_pack(&profile, &dest).expect("export pack");
+
+        let file = fs::File::open(&dest).expect("open archive");
+        let mut archive = zip::ZipArchive::new(file).expect("valid zip archive");
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| {
+                archive
+                    .by_index(index)
+                    .expect("zip entry")
+                    .name()
+                    .expect("entry name")
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(names, ["manifest.json", "press.wav", "up.ogg"]);
+
+        let mut manifest_text = String::new();
+        archive
+            .by_name("manifest.json")
+            .expect("manifest entry")
+            .read_to_string(&mut manifest_text)
+            .expect("read manifest");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&manifest_text).expect("manifest json");
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/sound-pack-manifest.schema.json"))
+                .expect("schema json");
+        schema_validate(&schema, &manifest).expect("exported manifest matches schema");
+        assert_eq!(manifest["version"], "1.4.2");
+        assert_eq!(manifest["press"], "press.wav");
+        assert_eq!(manifest["release"], "up.ogg");
+
+        let mut bytes = Vec::new();
+        archive
+            .by_name("press.wav")
+            .expect("press entry")
+            .read_to_end(&mut bytes)
+            .expect("read press");
+        assert_eq!(bytes, b"press-bytes");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn schema_validate(
+        schema: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Result<(), String> {
+        match schema.get("type").and_then(|kind| kind.as_str()) {
+            Some("object") => {
+                let obj = value.as_object().ok_or("expected object")?;
+                if let Some(required) = schema.get("required").and_then(|r| r.as_array()) {
+                    for field in required {
+                        let field = field.as_str().ok_or("non-string required entry")?;
+                        if !obj.contains_key(field) {
+                            return Err(format!("missing required field {field}"));
+                        }
+                    }
+                }
+                let props = schema
+                    .get("properties")
+                    .and_then(|p| p.as_object())
+                    .ok_or("schema has no properties")?;
+                let closed =
+                    schema.get("additionalProperties") == Some(&serde_json::Value::Bool(false));
+                for (key, field_value) in obj {
+                    match props.get(key) {
+                        Some(field_schema) => schema_validate(field_schema, field_value)
+                            .map_err(|err| format!("{key}: {err}"))?,
+                        None if closed => return Err(format!("unexpected field {key}")),
+                        None => {}
+                    }
+                }
+            }
+            Some("string") => {
+                let text = value.as_str().ok_or("expected string")?;
+                let len = text.chars().count();
+                if let Some(min) = schema.get("minLength").and_then(|v| v.as_u64())
+                    && len < min as usize
+                {
+                    return Err(format!("shorter than {min} characters"));
+                }
+                if let Some(max) = schema.get("maxLength").and_then(|v| v.as_u64())
+                    && len > max as usize
+                {
+                    return Err(format!("longer than {max} characters"));
+                }
+                if let Some(pattern) = schema.get("pattern").and_then(|v| v.as_str()) {
+                    // The shipped schema only uses this pattern for audio names.
+                    if pattern != r"\.(wav|ogg|flac|mp3)$" {
+                        return Err(format!("unsupported schema pattern {pattern}"));
+                    }
+                    let lower = text.to_ascii_lowercase();
+                    if !["wav", "ogg", "flac", "mp3"]
+                        .iter()
+                        .any(|ext| lower.ends_with(&format!(".{ext}")))
+                    {
+                        return Err(format!("{text} has no supported audio extension"));
+                    }
+                }
+                if let Some(allowed) = schema.get("enum").and_then(|v| v.as_array())
+                    && !allowed.iter().any(|entry| entry.as_str() == Some(text))
+                {
+                    return Err(format!("{text} is not an allowed value"));
+                }
+            }
+            Some(other) => return Err(format!("unsupported schema type {other}")),
+            None => {}
+        }
+        Ok(())
+    }
 
     #[test]
     fn relative_urls_resolve() {

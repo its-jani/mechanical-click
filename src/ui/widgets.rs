@@ -808,6 +808,7 @@ pub enum Icon {
     Search,
     Clear,
     Sort,
+    Share,
 }
 
 pub fn draw_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32, width: f32) {
@@ -905,6 +906,14 @@ pub fn draw_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32
             line((5.0, 7.0), (19.0, 7.0));
             line((5.0, 12.0), (15.0, 12.0));
             line((5.0, 17.0), (11.0, 17.0));
+        }
+        Icon::Share => {
+            line((6.0, 12.0), (6.0, 20.0));
+            line((6.0, 20.0), (18.0, 20.0));
+            line((18.0, 20.0), (18.0, 12.0));
+            line((12.0, 16.0), (12.0, 4.0));
+            line((8.0, 8.0), (12.0, 4.0));
+            line((12.0, 4.0), (16.0, 8.0));
         }
     }
 }

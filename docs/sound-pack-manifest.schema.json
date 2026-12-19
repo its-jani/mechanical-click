@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/its-jani/mechanical-click/blob/main/docs/sound-pack-manifest.schema.json",
+  "title": "Mechanical Click sound pack manifest",
+  "description": "Metadata stored as manifest.json inside an exported .mcpack or .zip sound pack.",
+  "type": "object",
+  "required": ["id", "name", "press", "author", "kind", "version"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Stable, filesystem-safe pack identifier."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Display name shown in the library."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "Short blurb shown under the pack name."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "clicky",
+        "tactile",
+        "linear",
+        "thocky",
+        "vintage",
+        "custom",
+        "Clicky",
+        "Tactile",
+        "Linear",
+        "Thocky",
+        "Vintage",
+        "Custom"
+      ],
+      "description": "Switch family label."
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Pack author or creator handle."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Pack revision, for example 1.0.0."
+    },
+    "press": {
+      "type": "string",
+      "minLength": 5,
+      "pattern": "\\.(wav|ogg|flac|mp3)$",
+      "description": "Archive-relative audio file played on key-down."
+    },
+    "release": {
+      "type": "string",
+      "minLength": 5,
+      "pattern": "\\.(wav|ogg|flac|mp3)$",
+      "description": "Optional archive-relative audio file played on key-up."
+    }
+  },
+  "additionalProperties": false
+}

@@ -46,6 +46,9 @@ everywhere — browser, terminal, IDE, games.
   library and selected.
 - **Sound Store** — install bundled packs offline, or point the app at any
   `manifest.json` URL (or local folder) to download community packs as zips.
+- **Share / Export Pack** — installed user packs have an export button in the
+  Library that bundles the audio and a `manifest.json` into one `.mcpack` (or
+  `.zip`) archive to share with other typists.
 - **Volume, latency and behaviour controls** — output level up to 200 %, an
   4-40 ms buffer target, key-up samples, auto-repeat filtering and whether
   synthetic (macro / remote-desktop) keystrokes also click.

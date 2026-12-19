@@ -388,6 +388,13 @@ impl App {
                         {
                             *act = Some(Action::Delete(profile.id.clone()));
                         }
+                        if !profile.builtin
+                            && widgets::icon_button(ui, pal, Icon::Share, false)
+                                .on_hover_text("Share / Export Pack")
+                                .clicked()
+                        {
+                            *act = Some(Action::ExportPack(profile.id.clone()));
+                        }
                         if active {
                             widgets::status_pill(ui, pal, "In use", pal.success);
                         } else if widgets::button(ui, pal, "Use", ButtonKind::Secondary).clicked() {

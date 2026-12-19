@@ -331,7 +331,7 @@ pub struct PackMeta {
     pub version: String,
     #[serde(default)]
     pub press: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub release: String,
 }
 
@@ -518,7 +518,7 @@ pub fn write_pack_ext(
     Ok(dir)
 }
 
-fn clean_ext(ext: &str) -> &str {
+pub(crate) fn clean_ext(ext: &str) -> &str {
     match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
         "ogg" => "ogg",
         "flac" => "flac",
