@@ -25,15 +25,23 @@ jobs:
       - name: Smoke test (hook, audio, tray)
         run: .\target\release\mechanical-click.exe --smoke-test
 
-      - name: SHA-256 checksum
+      - name: Build GUI installer
+        run: iscc installer/mechanical-click.iss
+
+      - name: SHA-256 checksums
         shell: pwsh
         run: |
-          $hash = (Get-FileHash .\target\release\mechanical-click.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  mechanical-click.exe" | Out-File -Encoding ascii mechanical-click.exe.sha256
+          foreach ($name in "mechanical-click.exe", "mechanical-click-setup.exe") {
+            $path = ".\target\release\$name"
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name" | Out-File -Encoding ascii "$name.sha256"
+          }
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             target/release/mechanical-click.exe
+            target/release/mechanical-click-setup.exe
             mechanical-click.exe.sha256
+            mechanical-click-setup.exe.sha256

@@ -8,6 +8,70 @@ Mechanical Click is a tiny, tray-based utility that plays realistic mechanical
 switch sounds on every keypress — system-wide, in every app. No drivers, no
 admin rights, no bloat: one native `.exe` that idles at a few megabytes of RAM.
 
+## Install
+
+### One-Click GUI Installer (No CLI Required)
+
+Download `mechanical-click-setup.exe` from the
+[Releases page](https://github.com/its-jani/mechanical-click/releases) and run
+it — no terminal, no admin rights. The wizard installs per-user to
+`%LOCALAPPDATA%\Programs\mechanical-click\`, adds a Start Menu shortcut (tick
+the box for a Desktop shortcut), registers an uninstaller under Windows
+Settings → Apps, and launches Mechanical Click minimized to the tray when you
+finish.
+
+### Portable `.exe`
+
+Prefer a single file? Download `mechanical-click.exe` from the
+[Releases page](https://github.com/its-jani/mechanical-click/releases) and run
+it — no installer, no dependencies. Right-click the tray icon to mute, open
+settings, or quit.
+
+To install an older or updated build, just replace the exe — your settings and
+downloaded packs live in `%APPDATA%\mechanical-click\` and survive upgrades.
+
+### PowerShell one-liner
+
+Paste this **one line** into PowerShell (Windows PowerShell 5.1 or pwsh 7).
+It downloads the latest release, unblocks it, installs it to
+`%LOCALAPPDATA%\Programs\mechanical-click\` and starts it minimized to the tray:
+
+```powershell
+$d="$env:LOCALAPPDATA\Programs\mechanical-click"; New-Item -ItemType Directory -Force -Path $d | Out-Null; Invoke-WebRequest "https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe" -OutFile "$d\mechanical-click.exe"; Unblock-File "$d\mechanical-click.exe"; Start-Process "$d\mechanical-click.exe" -ArgumentList "--background"
+```
+
+Optional: create a Desktop shortcut too (run it right after the line above,
+in the same session):
+
+```powershell
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\mechanical-click.lnk"); $s.TargetPath = "$d\mechanical-click.exe"; $s.WorkingDirectory = $d; $s.Arguments = "--background"; $s.IconLocation = "$d\mechanical-click.exe,0"; $s.Save()
+```
+
+To update later, simply re-run the one-liner — it overwrites the binary in
+place. Settings and installed sound packs are kept in `%APPDATA%\mechanical-click\`.
+
+### SmartScreen Warning
+
+The binary and installer are not code-signed (Authenticode certificates are
+expensive), so a downloaded copy carries the "Mark of the Web" and Windows
+SmartScreen may show *"Windows protected your PC — Unknown publisher"* on the
+first run. Two ways past it:
+
+- **Recommended:** install with the one-liner above — `Unblock-File` strips the
+  Mark of the Web, so SmartScreen stays quiet.
+- **Manual:** after downloading, right-click the file → Properties → check
+  *Unblock*, or run:
+
+  ```powershell
+  Unblock-File -Path .\mechanical-click.exe
+  ```
+
+- If you already dismissed the dialog once, choose **More info → Run anyway** —
+  the app is added to the SmartScreen allow list on that machine.
+
+The app needs no admin rights: it installs a per-user low-level keyboard hook
+and lives entirely in your profile.
+
 ## Why
 
 You love the sound of your old mechanical keyboard, but you type on a
@@ -57,60 +121,6 @@ everywhere — browser, terminal, IDE, games.
 - **Lightweight** — single static-feeling exe built with `lto + strip`; the UI
   (egui) and telemetry run on the same handful of threads.
 
-## Download
-
-Grab the latest build from the
-[Releases page](https://github.com/its-jani/mechanical-click/releases):
-
-1. Download `mechanical-click.exe` from the latest release assets.
-2. Run it — no installer, no dependencies.
-3. Right-click the tray icon to mute, open settings, or quit.
-
-To install an older or updated build, just replace the exe — your settings and
-downloaded packs live in `%APPDATA%\mechanical-click\` and survive upgrades.
-
-## Quick install (PowerShell)
-
-Paste this **one line** into PowerShell (Windows PowerShell 5.1 or pwsh 7).
-It downloads the latest release, unblocks it, installs it to
-`%LOCALAPPDATA%\Programs\mechanical-click\` and starts it minimized to the tray:
-
-```powershell
-$d="$env:LOCALAPPDATA\Programs\mechanical-click"; New-Item -ItemType Directory -Force -Path $d | Out-Null; Invoke-WebRequest "https://github.com/its-jani/mechanical-click/releases/latest/download/mechanical-click.exe" -OutFile "$d\mechanical-click.exe"; Unblock-File "$d\mechanical-click.exe"; Start-Process "$d\mechanical-click.exe" -ArgumentList "--background"
-```
-
-Optional: create a Desktop shortcut too (run it right after the line above,
-in the same session):
-
-```powershell
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\mechanical-click.lnk"); $s.TargetPath = "$d\mechanical-click.exe"; $s.WorkingDirectory = $d; $s.Arguments = "--background"; $s.IconLocation = "$d\mechanical-click.exe,0"; $s.Save()
-```
-
-To update later, simply re-run the one-liner — it overwrites the binary in
-place. Settings and installed sound packs are kept in `%APPDATA%\mechanical-click\`.
-
-### SmartScreen Warning
-
-The binary is not code-signed (Authenticode certificates are expensive), so a
-downloaded copy carries the "Mark of the Web" and Windows SmartScreen may show
-*"Windows protected your PC — Unknown publisher"* on the first run. Two ways
-past it:
-
-- **Recommended:** install with the one-liner above — `Unblock-File` strips the
-  Mark of the Web, so SmartScreen stays quiet.
-- **Manual:** after downloading, right-click the file → Properties → check
-  *Unblock*, or run:
-
-  ```powershell
-  Unblock-File -Path .\mechanical-click.exe
-  ```
-
-- If you already dismissed the dialog once, choose **More info → Run anyway** —
-  the app is added to the SmartScreen allow list on that machine.
-
-The app needs no admin rights: it installs a per-user low-level keyboard hook
-and lives entirely in your profile.
-
 ## Building from source
 
 Requires a recent stable Rust toolchain on Windows (MSVC or GNU):
@@ -123,8 +133,12 @@ cargo build --release
 Every push and pull request to `main` runs `cargo test` and
 `cargo clippy --all-targets -- -D warnings` on `windows-latest` in GitHub
 Actions. Pushing a `v*` tag runs the release workflow: it builds the exe, boots
-the hook/audio/tray smoke test, writes `mechanical-click.exe.sha256` and attaches
-both files to the GitHub Release.
+the hook/audio/tray smoke test, compiles `installer/mechanical-click.iss` with
+Inno Setup into `mechanical-click-setup.exe`, writes SHA-256 checksums for both
+binaries and attaches the exe, installer and checksums to the GitHub Release.
+
+To build the installer locally, install [Inno Setup](https://jrsoftware.org/isinfo.php)
+6 and run `iscc installer/mechanical-click.iss` after `cargo build --release`.
 
 Developer notes:
 
@@ -180,7 +194,7 @@ Pack zips may contain `.wav`, `.ogg`, `.flac` or `.mp3` files; names containing
 src/
   main.rs        entry point, single-instance guard, eframe bootstrap
   hook/          WH_KEYBOARD_LL hook thread + message pump (never blocks input)
-  audio/         cpal output engine, voice pool, wav/ogg decoding (hound/lewton)
+  audio/         cpal output engine, voice pool, wav/ogg/flac/mp3 decoding (hound/lewton/symphonia)
   store/         bundled catalogue + remote manifest/zip install pipeline
   config/        settings, switch registry, on-disk library under %APPDATA%
   smoke.rs       headless --smoke-test subsystem boot check
