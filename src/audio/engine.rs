@@ -28,7 +28,9 @@ const HEAVY_GAIN: f32 = 1.08;
 pub enum AudioCmd {
     /// Key press with the active profile. `heavy` is set for the larger
     /// stabilizer keys (Space, Enter, Backspace).
-    Play { heavy: bool },
+    Play {
+        heavy: bool,
+    },
     /// Key release with the active profile (only sent when enabled).
     Release,
     /// One-off playback of an arbitrary buffer (store / library preview).
@@ -251,6 +253,13 @@ impl EngineStatus {
 
     pub fn ready(&self) -> bool {
         self.error.is_none() && self.buffer_frames > 0
+    }
+
+    /// True when cpal reported no usable output endpoint (e.g. a headless CI runner).
+    pub fn no_output_device(&self) -> bool {
+        self.error.as_deref().is_some_and(|err| {
+            err.starts_with("No audio output device") || err.starts_with("No output format")
+        })
     }
 
     pub fn latency_ms(&self) -> f32 {

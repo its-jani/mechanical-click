@@ -50,6 +50,7 @@ pub fn run() -> i32 {
     attach_parent_console();
     let done = start_watchdog(30);
     let cfg = Config::load();
+    let headless_ci = std::env::var("CI").is_ok();
     let mut failures = 0;
 
     say("mechanical-click smoke test");
@@ -79,6 +80,8 @@ pub fn run() -> i32 {
             engine.status.channels,
             engine.status.latency_ms()
         ));
+    } else if headless_ci && engine.status.no_output_device() {
+        say("Audio device: SKIPPED (headless CI)");
     } else {
         say(&format!(
             "      FAIL: {}",

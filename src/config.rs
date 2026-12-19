@@ -726,7 +726,10 @@ mod tests {
     #[test]
     fn hotkey_rejects_modifier_only_and_duplicate_keys() {
         assert!(Hotkey::parse("Ctrl+Alt").is_none());
-        assert!(Hotkey::parse("M").is_none(), "a bare key would hijack typing");
+        assert!(
+            Hotkey::parse("M").is_none(),
+            "a bare key would hijack typing"
+        );
         assert!(Hotkey::parse("Ctrl+M+N").is_none());
         assert!(Hotkey::parse("Ctrl+F25").is_none());
         let f9 = Hotkey::parse("Ctrl+F9").unwrap();

@@ -247,10 +247,7 @@ impl App {
         let (hook, hook_error) = match hook::spawn(engine.sender()) {
             Ok(handle) => {
                 handle.set_enabled(cfg.enabled);
-                handle.set_hotkey(
-                    cfg.hotkey_enabled,
-                    config::Hotkey::parse(&cfg.mute_hotkey),
-                );
+                handle.set_hotkey(cfg.hotkey_enabled, config::Hotkey::parse(&cfg.mute_hotkey));
                 handle.set_release_sound(cfg.key_release_sound);
                 handle.set_allow_repeat(cfg.allow_repeat);
                 handle.set_capture_injected(cfg.capture_injected);

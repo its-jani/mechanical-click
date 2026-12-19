@@ -60,8 +60,7 @@ pub fn read_import(path: &std::path::Path) -> Result<(Vec<u8>, String), String> 
             len / (1024 * 1024)
         ));
     }
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     decode(&bytes, &ext)?;
     Ok((bytes, ext))
 }

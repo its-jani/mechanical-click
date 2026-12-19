@@ -226,10 +226,7 @@ impl App {
                             .show_ui(ui, |ui| {
                                 for preset in config::HOTKEYS {
                                     if ui
-                                        .selectable_label(
-                                            self.cfg.mute_hotkey == preset,
-                                            preset,
-                                        )
+                                        .selectable_label(self.cfg.mute_hotkey == preset, preset)
                                         .clicked()
                                     {
                                         self.cfg.mute_hotkey = preset.to_string();
